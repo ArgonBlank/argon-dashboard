@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARGON · Dashboard Comercial</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-glow g1"></div>
+  <div class="bg-glow g2"></div>
+
+  <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><path d="M16 3 29 28H3Z" fill="none" stroke="url(#lg)" stroke-width="2.6" stroke-linejoin="round"/><circle cx="16" cy="19" r="3" fill="url(#lg)"/></svg>
+      <div>
+        <div class="brand-name">ARGON</div>
+        <div class="brand-sub">Inteligência Comercial</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <a href="#geral" class="nav-item active" data-page="geral"><span class="ico">◈</span> Visão Geral</a>
+      <a href="#predilecta" class="nav-item" data-page="predilecta"><span class="ico">▲</span> Predilecta</a>
+      <a href="#camil" class="nav-item" data-page="camil"><span class="ico">●</span> Camil</a>
+      <a href="#vendedores" class="nav-item" data-page="vendedores"><span class="ico">◉</span> Vendedores (RCA)</a>
+      <a href="#fontes" class="nav-item" data-page="fontes"><span class="ico">⛁</span> Fontes de Dados</a>
+    </nav>
+
+    <div class="side-foot">
+      <div class="status"><span class="pulse"></span> Dados atualizados em</div>
+      <div class="status-time" id="geradoEm">—</div>
+      <button class="btn-update" id="btnAtualizar"><span class="spin">⟳</span> Atualizar dados</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="pageTitle">Visão Geral</h1>
+        <p id="pageSub" class="muted">Resumo consolidado de vendas por marca e equipe</p>
+      </div>
+      <div class="top-right">
+        <button class="chip chip-online" id="btnShare" title="Clique para copiar o link da internet" style="display:none"><span class="pulse"></span> <span id="txtOnline">Online · Copiar link</span></button>
+        <div class="chip" id="chipPeriodo">—</div>
+        <div class="clock" id="clock">--:--</div>
+      </div>
+    </header>
+
+    <!-- ================= VISÃO GERAL ================= -->
+    <section class="page active" id="pg-geral">
+      <div class="kpis" id="kpiGeral"></div>
+      <div class="grid">
+        <div class="card span-8"><div class="card-h"><h3>Evolução mensal de faturamento</h3><span class="tag">Predilecta × Camil</span></div><div class="chart h-340" id="chGeralMensal"></div></div>
+        <div class="card span-4"><div class="card-h"><h3>Crescimento Predilecta</h3><span class="tag" id="tagCresc">ano × ano</span></div><div class="chart h-340" id="chGeralGauge"></div></div>
+        <div class="card span-4"><div class="card-h"><h3>Participação por marca</h3><span class="tag">faturamento</span></div><div class="chart h-340" id="chGeralShare"></div></div>
+        <div class="card span-8"><div class="card-h"><h3>Top 10 vendedores</h3><span class="tag">faturamento consolidado</span></div><div class="chart h-340" id="chGeralTop"></div></div>
+        <div class="card span-12"><div class="card-h"><h3>Ticket médio por cliente positivado — Predilecta</h3><span class="tag">faturamento ÷ positivação</span></div><div class="chart h-280" id="chGeralTicket"></div></div>
+      </div>
+    </section>
+
+    <!-- ================= PREDILECTA ================= -->
+    <section class="page" id="pg-predilecta">
+      <div class="kpis" id="kpiPred"></div>
+      <div class="grid">
+        <div class="card span-7"><div class="card-h"><h3>Faturamento por seção</h3><span class="tag" id="tagPredAnos">ano × ano</span></div><div class="chart h-520" id="chPredSecoes"></div></div>
+        <div class="card span-5"><div class="card-h"><h3>Variação % por seção</h3><span class="tag">crescimento</span></div><div class="chart h-520" id="chPredVar"></div></div>
+        <div class="card span-6"><div class="card-h"><h3>Faturamento × Positivação mensal</h3><span class="tag">comparativo</span></div><div class="chart h-340" id="chPredMensal"></div></div>
+        <div class="card span-6"><div class="card-h"><h3>Mapa de participação</h3><span class="tag" id="tagPredTree">ano atual</span></div><div class="chart h-340" id="chPredTree"></div></div>
+        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — seção × mês</h3><span class="tag">faturamento</span></div><div class="chart h-460" id="chPredHeat"></div></div>
+        <div class="card span-12"><div class="card-h"><h3>Detalhamento por seção</h3><span class="tag">clique no cabeçalho para ordenar</span></div><div class="table-wrap" id="tbPred"></div></div>
+      </div>
+    </section>
+
+    <!-- ================= CAMIL ================= -->
+    <section class="page" id="pg-camil">
+      <div class="kpis" id="kpiCamil"></div>
+      <div class="grid">
+        <div class="card span-5"><div class="card-h"><h3>Departamentos e seções</h3><span class="tag">clique para expandir</span></div><div class="chart h-420" id="chCamilSun"></div></div>
+        <div class="card span-7"><div class="card-h"><h3>Faturamento mensal por departamento</h3><span class="tag">+ positivação</span></div><div class="chart h-420" id="chCamilMensal"></div></div>
+        <div class="card span-6"><div class="card-h"><h3>Top seções</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chCamilSecoes"></div></div>
+        <div class="card span-6"><div class="card-h"><h3>Vendedores por departamento</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chCamilRca"></div></div>
+      </div>
+    </section>
+
+    <!-- ================= VENDEDORES ================= -->
+    <section class="page" id="pg-vendedores">
+      <div class="toolbar">
+        <div class="seg" id="segMarca">
+          <button data-v="todas" class="on">Todas as marcas</button>
+          <button data-v="Predilecta">Predilecta</button>
+          <button data-v="Camil">Camil</button>
+        </div>
+        <input type="search" id="buscaRca" class="search" placeholder="Buscar RCA...">
+      </div>
+      <div class="grid">
+        <div class="card span-7"><div class="card-h"><h3>Ranking de vendedores</h3><span class="tag">clique em uma linha para detalhar</span></div><div class="table-wrap tall" id="tbRca"></div></div>
+        <div class="card span-5"><div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = caixas</span></div><div class="chart h-460" id="chRcaScatter"></div></div>
+        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — vendedor × mês</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chRcaHeat"></div></div>
+      </div>
+
+      <div class="detail" id="rcaDetail">
+        <div class="detail-h">
+          <h2 id="rcaNome">Selecione um vendedor</h2>
+          <select id="selRca" class="select"></select>
+        </div>
+        <div class="kpis" id="kpiRca"></div>
+        <div class="grid">
+          <div class="card span-5"><div class="card-h"><h3>Faturamento mensal</h3><span class="tag">por marca</span></div><div class="chart h-340" id="chRcaMensal"></div></div>
+          <div class="card span-4"><div class="card-h"><h3>Seções vendidas</h3><span class="tag">participação</span></div><div class="chart h-340" id="chRcaSecoes"></div></div>
+          <div class="card span-3"><div class="card-h"><h3>Perfil × média</h3><span class="tag">índice</span></div><div class="chart h-340" id="chRcaRadar"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FONTES ================= -->
+    <section class="page" id="pg-fontes">
+      <div class="grid">
+        <div class="card span-12"><div class="card-h"><h3>Planilhas carregadas</h3><span class="tag" id="tagOrigem"></span></div><div class="table-wrap" id="tbFontes"></div></div>
+        <div class="card span-6">
+          <div class="card-h"><h3>Como atualizar o dashboard</h3></div>
+          <ol class="steps">
+            <li>No WinThor, gere o relatório normalmente e exporte para <b>Excel (.xlsx)</b>.</li>
+            <li>Salve (ou substitua) o arquivo na pasta <code>TRABALHOS ARGON\RELATORIOS ERP</code>.</li>
+            <li>Mantenha <b>Predilecta</b> ou <b>Camil</b> no nome do arquivo para o sistema identificar a marca.</li>
+            <li>Clique em <b>Atualizar dados</b> no menu lateral. Pronto!</li>
+          </ol>
+        </div>
+        <div class="card span-6">
+          <div class="card-h"><h3>Nomes dos vendedores</h3></div>
+          <p class="muted">Os relatórios trazem apenas o código do RCA. Para exibir os nomes, crie o arquivo
+            <code>vendedores.csv</code> na pasta <code>RELATORIOS ERP</code> no formato:</p>
+          <pre class="code">codigo;nome
+215;João Silva
+293;Maria Souza</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="lib/echarts.min.js"></script>
+  <script src="data/dados.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
