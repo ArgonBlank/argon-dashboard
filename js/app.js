@@ -614,20 +614,19 @@ $('#btnAtualizar').addEventListener('click', async () => {
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }, 1000);
 if (D.geradoEm) { const [d, h] = D.geradoEm.split(' '); $('#geradoEm').textContent = d.split('-').reverse().join('/') + ' às ' + h.slice(0, 5); }
 
-// Verifica link público da internet (Cloudflare Tunnel)
-if (location.protocol !== 'file:') {
-  fetch('/api/link').then(r => r.json()).then(j => {
-    if (j && j.url) {
-      const btn = $('#btnShare');
-      btn.style.display = 'inline-flex';
-      btn.dataset.url = j.url;
-      $('#txtOnline').textContent = 'Online · Copiar link do supervisor';
-      btn.addEventListener('click', () => {
-        navigator.clipboard.writeText(j.url);
-        toast(`✔ Link copiado para a área de transferência:<br><b>${j.url}</b>`, 6000);
-      });
-    }
-  }).catch(() => {});
+// Verifica link público da internet (GitHub Pages 24h)
+const LINK_NUVEM = 'https://ArgonBlank.github.io/argon-dashboard/';
+{
+  const btn = $('#btnShare');
+  if (btn) {
+    btn.style.display = 'inline-flex';
+    btn.dataset.url = LINK_NUVEM;
+    $('#txtOnline').textContent = 'Online 24h · Copiar link do supervisor';
+    btn.addEventListener('click', () => {
+      navigator.clipboard.writeText(btn.dataset.url);
+      toast(`✔ Link fixo 24h copiado:<br><b>${btn.dataset.url}</b>`, 6000);
+    });
+  }
 }
 
 {
