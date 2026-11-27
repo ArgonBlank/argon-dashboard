@@ -87,31 +87,44 @@
 
     <!-- ================= VENDEDORES ================= -->
     <section class="page" id="pg-vendedores">
-      <div class="toolbar">
-        <div class="seg" id="segMarca">
-          <button data-v="todas" class="on">Todas as marcas</button>
-          <button data-v="Predilecta">Predilecta</button>
-          <button data-v="Camil">Camil</button>
+      <div class="rca-selector-bar">
+        <div class="rca-sel-title">
+          <span class="ico">◉</span>
+          <div>
+            <div class="rca-sel-label">Selecionar Vendedor (RCA)</div>
+            <div class="muted" style="font-size:12px">Clique em um vendedor abaixo para abrir a ficha completa de desempenho</div>
+          </div>
         </div>
-        <input type="search" id="buscaRca" class="search" placeholder="Buscar RCA...">
+        <div class="toolbar" style="margin:0">
+          <div class="seg" id="segMarca">
+            <button data-v="todas" class="on">Todas as marcas</button>
+            <button data-v="Predilecta">Predilecta</button>
+            <button data-v="Camil">Camil</button>
+          </div>
+          <select id="selRca" class="select"></select>
+          <input type="search" id="buscaRca" class="search" placeholder="Filtrar vendedor ou código...">
+        </div>
       </div>
-      <div class="grid">
-        <div class="card span-7"><div class="card-h"><h3>Ranking de vendedores</h3><span class="tag">clique em uma linha para detalhar</span></div><div class="table-wrap tall" id="tbRca"></div></div>
-        <div class="card span-5"><div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = caixas</span></div><div class="chart h-460" id="chRcaScatter"></div></div>
-        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — vendedor × mês</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chRcaHeat"></div></div>
-      </div>
+      <div class="rca-pills" id="pillsRca"></div>
 
-      <div class="detail" id="rcaDetail">
+      <div class="detail" id="rcaDetail" style="margin-top:0;padding-top:0;border-top:0;margin-bottom:22px">
         <div class="detail-h">
           <h2 id="rcaNome">Selecione um vendedor</h2>
-          <select id="selRca" class="select"></select>
+          <span class="tag" id="rcaSubTag">Desempenho individual</span>
         </div>
         <div class="kpis" id="kpiRca"></div>
         <div class="grid">
-          <div class="card span-5"><div class="card-h"><h3>Faturamento mensal</h3><span class="tag">por marca</span></div><div class="chart h-340" id="chRcaMensal"></div></div>
+          <div class="card span-5"><div class="card-h"><h3>Faturamento mensal do vendedor</h3><span class="tag">por marca</span></div><div class="chart h-340" id="chRcaMensal"></div></div>
           <div class="card span-4"><div class="card-h"><h3>Seções vendidas</h3><span class="tag">participação</span></div><div class="chart h-340" id="chRcaSecoes"></div></div>
-          <div class="card span-3"><div class="card-h"><h3>Perfil × média</h3><span class="tag">índice</span></div><div class="chart h-340" id="chRcaRadar"></div></div>
+          <div class="card span-3"><div class="card-h"><h3>Perfil × média da equipe</h3><span class="tag">índice</span></div><div class="chart h-340" id="chRcaRadar"></div></div>
+          <div class="card span-12"><div class="card-h"><h3>Detalhamento por Departamento / Seção do Vendedor</h3><span class="tag" id="tagRcaTabela">mês a mês</span></div><div class="table-wrap" id="tbRcaSecoes"></div></div>
         </div>
+      </div>
+
+      <div class="grid">
+        <div class="card span-7"><div class="card-h"><h3>Ranking geral da equipe</h3><span class="tag">clique em um vendedor para detalhar</span></div><div class="table-wrap tall" id="tbRca"></div></div>
+        <div class="card span-5"><div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = caixas</span></div><div class="chart h-460" id="chRcaScatter"></div></div>
+        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — vendedor × mês</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chRcaHeat"></div></div>
       </div>
     </section>
 
