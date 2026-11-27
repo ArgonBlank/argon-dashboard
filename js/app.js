@@ -28,7 +28,8 @@ const brlC = v => {
 const pct = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + nf(v * 100, 1) + '%';
 const varPct = (a, b) => (a == null || !b) ? null : (a - b) / b;
 const curto = s => String(s || '').replace(/^\d+\s*-\s*/, '').replace(/^(PREDILECTA|CAMIL)\s*-\s*/i, '').replace(/\s+/g, ' ').trim();
-const nomeRca = c => D.vendedores && D.vendedores[c] ? `${c} · ${D.vendedores[c]}` : `RCA ${c}`;
+const nomeRca = c => D.vendedores && D.vendedores[c] ? D.vendedores[c] : `RCA ${c}`;
+const nomeRcaCod = c => D.vendedores && D.vendedores[c] ? `${D.vendedores[c]} (${c})` : `RCA ${c}`;
 const mesesTxt = ms => ms.length ? `${MES_NOME[ms[0]]}–${MES_NOME[ms[ms.length - 1]]}` : '';
 
 /* ---------------- preparação dos relatórios ---------------- */
@@ -429,12 +430,19 @@ function renderVendedores() {
 
   $('#tbRca').innerHTML = `<table><thead><tr><th class="l">Vendedor</th>${colP ? '<th>Predilecta</th>' : ''}${colC ? '<th>Camil</th>' : ''}<th>Total</th><th class="l">Participação</th><th>Positiv.</th><th>Ticket</th></tr></thead><tbody>${
     vis.map(o => { const r = lista.indexOf(o) + 1; return `<tr class="click ${o.c === rcaSel ? 'sel' : ''}" data-rca="${o.c}">
-      <td><span class="rank ${r <= 3 ? 'r' + r : ''}">${r}</span>${nomeRca(o.c)}</td>
+      <td><span class="rank ${r <= 3 ? 'r' + r : ''}">${r}</span>${nomeRcaCod(o.c)}</td>
       ${colP ? `<td>${brl(o.fp)}</td>` : ''}${colC ? `<td>${brl(o.fc)}</td>` : ''}<td><b>${brl(o.t)}</b></td>
       <td class="bar-cell"><div class="b" style="width:${(o.t / max * 100 * .8).toFixed(1)}%"></div></td>
       <td>${nf(o.pos)}</td><td>${brl(o.tk)}</td></tr>`; }).join('')
   }</tbody></table>`;
   $('#tbRca').querySelectorAll('tr[data-rca]').forEach(tr => tr.addEventListener('click', () => { selecionarRca(tr.dataset.rca); $('#rcaDetail').scrollIntoView({ behavior: 'smooth' }); }));
+
+  // Botões rápidos de seleção de vendedor (pills)
+  const pillsEl = $('#pillsRca');
+  if (pillsEl) {
+    pillsEl.innerHTML = lista.map((o, idx) => `<button class="rca-pill ${o.c === rcaSel ? 'on' : ''}" data-rca="${o.c}"><span>#${idx + 1} ${nomeRca(o.c)}</span><span class="cod">RCA ${o.c}</span></button>`).join('');
+    pillsEl.querySelectorAll('button[data-rca]').forEach(b => b.addEventListener('click', () => selecionarRca(b.dataset.rca)));
+  }
 
   // scatter
   const mxCx = Math.max(...lista.map(o => o.cx), 1);
@@ -473,7 +481,7 @@ function renderVendedores() {
   // seletor
   const sel = $('#selRca');
   const todos = dadosRca.call(null);
-  sel.innerHTML = todos.map(o => `<option value="${o.c}">${nomeRca(o.c)}</option>`).join('');
+  sel.innerHTML = todos.map((o, i) => `<option value="${o.c}">#${i + 1} · ${nomeRcaCod(o.c)} — ${brlC(o.t)}</option>`).join('');
   if (!rcaSel || !todos.some(o => o.c === rcaSel)) rcaSel = todos[0]?.c || null;
   if (rcaSel) { sel.value = rcaSel; renderDetalheRca(); }
 }
@@ -482,6 +490,7 @@ function selecionarRca(c) {
   rcaSel = c;
   $('#selRca').value = c;
   document.querySelectorAll('#tbRca tr[data-rca]').forEach(tr => tr.classList.toggle('sel', tr.dataset.rca === c));
+  document.querySelectorAll('#pillsRca button[data-rca]').forEach(b => b.classList.toggle('on', b.dataset.rca === c));
   renderDetalheRca();
 }
 
@@ -491,7 +500,7 @@ function renderDetalheRca() {
   const lista = dadosRca(), o = lista.find(x => x.c === c);
   if (!o) return;
   const pos = lista.indexOf(o) + 1;
-  $('#rcaNome').innerHTML = `${nomeRca(c)} <small>#${pos} de ${lista.length} no ranking</small>`;
+  $('#rcaNome').innerHTML = `${nomeRca(c)} <small>Código RCA ${c} · #${pos} de ${lista.length} no ranking</small>`;
   const media = k => lista.reduce((s, x) => s + x[k], 0) / lista.length;
 
   renderKpis($('#kpiRca'), [
@@ -541,6 +550,42 @@ function renderDetalheRca() {
       { name: 'Vendedor', value: ind.map(([, k], i) => +(o[k] / maxes[i] * 100).toFixed(1)), lineStyle: { color: COR.cyan, width: 2.5 }, itemStyle: { color: COR.cyan }, areaStyle: { color: 'rgba(34,211,238,.28)' } }
     ] }]
   });
+
+  // Tabela detalhada de todas as seções/departamentos vendidos pelo RCA selecionado
+  const rowsSec = [];
+  if (usaP) {
+    membros(pr, 'secao', { rca: c }).forEach(s => {
+      const f = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'fat') || 0;
+      if (!f) return;
+      const obj = { 'Marca': 'Predilecta', 'Departamento': 'PREDILECTA', 'Seção': curto(s) };
+      meses.forEach(m => { obj[MES_NOME[m]] = val(pr, { rca: c, secao: s }, pr.ano, m, 'fat'); });
+      obj['Total'] = f;
+      obj['Part. %'] = o.t ? f / o.t : 0;
+      obj['Positivação'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'pos');
+      obj['Caixas'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'cx');
+      obj['Mix'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'mix');
+      rowsSec.push(obj);
+    });
+  }
+  if (usaC) {
+    membros(cm, 'depto', { rca: c }).forEach(d => {
+      membros(cm, 'secao', { rca: c, depto: d }).forEach(s => {
+        const f = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'fat') || 0;
+        if (!f) return;
+        const obj = { 'Marca': 'Camil', 'Departamento': curto(d), 'Seção': curto(s) };
+        meses.forEach(m => { obj[MES_NOME[m]] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, m, 'fat'); });
+        obj['Total'] = f;
+        obj['Part. %'] = o.t ? f / o.t : 0;
+        obj['Positivação'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'pos');
+        obj['Caixas'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'cx');
+        obj['Mix'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'mix');
+        rowsSec.push(obj);
+      });
+    });
+  }
+  const fmtSec = { 'Total': brl, 'Part. %': v => nf(v * 100, 1) + '%', 'Positivação': nf, 'Caixas': v => nf(v, 1), 'Mix': nf };
+  meses.forEach(m => { fmtSec[MES_NOME[m]] = brl; });
+  tabela($('#tbRcaSecoes'), rowsSec, { fmt: fmtSec, ordem: 'Total', esquerda: ['Marca', 'Departamento', 'Seção'] });
 }
 
 /* =====================================================================
