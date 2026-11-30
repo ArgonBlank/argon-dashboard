@@ -646,14 +646,39 @@ function toast(msg, ms = 4000) { const t = $('#toast'); t.innerHTML = msg; t.cla
 $('#btnAtualizar').addEventListener('click', async () => {
   const b = $('#btnAtualizar');
   if (location.protocol === 'file:') { toast('Para atualizar pelo botão, abra o dashboard pelo <b>iniciar-dashboard.bat</b> (servidor local).'); return; }
+  const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   b.classList.add('loading'); b.disabled = true;
-  try {
-    const r = await fetch('/api/atualizar', { method: 'POST' });
-    const j = await r.json();
-    if (j.ok) { toast('✔ Dados atualizados! Recarregando...'); setTimeout(() => location.reload(), 900); }
-    else toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + (j.log || '') + '</pre>', 9000);
-  } catch (e) { toast('Não foi possível falar com o servidor local.'); }
-  finally { b.classList.remove('loading'); b.disabled = false; }
+  if (isLocal) {
+    try {
+      const r = await fetch('/api/atualizar', { method: 'POST' });
+      const j = await r.json();
+      if (j.ok) { toast('✔ Planilhas lidas e nuvem atualizada! Recarregando...'); setTimeout(() => location.reload(), 900); }
+      else toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + (j.log || '') + '</pre>', 9000);
+    } catch (e) {
+      toast('Servidor local desligado. Abra o <b>iniciar-dashboard.bat</b> para ler novas planilhas.');
+    } finally { b.classList.remove('loading'); b.disabled = false; }
+  } else {
+    try {
+      const r = await fetch(`data/dados.js?t=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('Falha ao buscar dados');
+      const txt = await r.text();
+      const m = txt.match(/"geradoEm"\s*:\s*"([^"]+)"/);
+      const novoGerado = m ? m[1] : null;
+      if (novoGerado && novoGerado !== D.geradoEm) {
+        toast('✔ Novos dados encontrados na nuvem! Recarregando...');
+      } else {
+        toast('✔ Dados sincronizados com a nuvem! Recarregando...');
+      }
+      setTimeout(() => {
+        const url = new URL(location.href);
+        url.searchParams.set('v', Date.now());
+        location.replace(url.toString());
+      }, 800);
+    } catch (e) {
+      toast('Não foi possível verificar atualizações na nuvem agora.');
+      b.classList.remove('loading'); b.disabled = false;
+    }
+  }
 });
 
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }, 1000);
