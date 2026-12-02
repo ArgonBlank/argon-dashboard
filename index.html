@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ARGON · Dashboard Comercial</title>
+  <title>ARGON · Painel de Metas e Vendas</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
 </head>
@@ -12,7 +12,7 @@
   <div class="bg-glow g1"></div>
   <div class="bg-glow g2"></div>
 
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
       <svg viewBox="0 0 32 32" class="brand-mark"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><path d="M16 3 29 28H3Z" fill="none" stroke="url(#lg)" stroke-width="2.6" stroke-linejoin="round"/><circle cx="16" cy="19" r="3" fill="url(#lg)"/></svg>
       <div>
@@ -21,11 +21,17 @@
       </div>
     </div>
 
+    <div class="sup-badge" id="supBadge">
+      <div class="sup-badge-t">Equipe Monitorada</div>
+      <div class="sup-badge-n" id="supNomeSide">Supervisor Roberto</div>
+      <div class="sup-badge-m" id="supCodSide">Sup. 342 · RCA 133</div>
+    </div>
+
     <nav class="nav">
       <a href="#geral" class="nav-item active" data-page="geral"><span class="ico">◈</span> Visão Geral</a>
-      <a href="#predilecta" class="nav-item" data-page="predilecta"><span class="ico">▲</span> Predilecta</a>
-      <a href="#camil" class="nav-item" data-page="camil"><span class="ico">●</span> Camil</a>
+      <a href="#industrias" class="nav-item" data-page="industrias"><span class="ico">▲</span> Metas &amp; Indústrias</a>
       <a href="#vendedores" class="nav-item" data-page="vendedores"><span class="ico">◉</span> Vendedores (RCA)</a>
+      <a href="#operacoes" class="nav-item" data-page="operacoes"><span class="ico">◫</span> Operações &amp; Produtos</a>
       <a href="#fontes" class="nav-item" data-page="fontes"><span class="ico">⛁</span> Fontes de Dados</a>
     </nav>
 
@@ -38,69 +44,127 @@
 
   <main class="main">
     <header class="topbar">
-      <div>
-        <h1 id="pageTitle">Visão Geral</h1>
-        <p id="pageSub" class="muted">Resumo consolidado de vendas por marca e equipe</p>
+      <div class="top-left">
+        <button class="btn-menu" id="btnMenu" title="Menu">☰</button>
+        <div>
+          <h1 id="pageTitle">Visão Geral</h1>
+          <p id="pageSub" class="muted">Acompanhamento de metas do time, faturamento, pedidos e devoluções</p>
+        </div>
       </div>
       <div class="top-right">
-        <button class="chip chip-online" id="btnShare" title="Clique para copiar o link da internet" style="display:none"><span class="pulse"></span> <span id="txtOnline">Online · Copiar link</span></button>
-        <div class="chip" id="chipPeriodo">—</div>
+        <button class="chip chip-online" id="btnShare" title="Clique para copiar o link da internet" style="display:none"><span class="pulse"></span> <span id="txtOnline">Online 24h · Copiar link</span></button>
         <div class="clock" id="clock">--:--</div>
       </div>
     </header>
+
+    <!-- Barra de filtros globais -->
+    <div class="global-bar">
+      <div class="gb-group">
+        <label class="gb-lbl" for="selPeriodo">Período</label>
+        <select id="selPeriodo" class="select select-sm"></select>
+        <span class="chip-yoy" id="chipYoy" title="Status do comparativo com ano anterior">Base teste · aguardando 2025</span>
+      </div>
+      <div class="gb-group">
+        <div class="seg seg-sm" id="segEscopo">
+          <button data-v="meta" class="on">Indústrias da Meta (11)</button>
+          <button data-v="todos">Todos os Deptos</button>
+        </div>
+        <button class="toggle-chip on" id="btnToggleSupRca" title="Incluir ou excluir o faturamento do RCA 133 (Supervisor Roberto) nos totais">
+          <span class="dot"></span> <span id="txtToggleSupRca">Incluir RCA 133 (Roberto)</span>
+        </button>
+      </div>
+    </div>
 
     <!-- ================= VISÃO GERAL ================= -->
     <section class="page active" id="pg-geral">
       <div class="kpis" id="kpiGeral"></div>
       <div class="grid">
-        <div class="card span-8"><div class="card-h"><h3>Evolução mensal de faturamento</h3><span class="tag">Predilecta × Camil</span></div><div class="chart h-340" id="chGeralMensal"></div></div>
-        <div class="card span-4"><div class="card-h"><h3>Crescimento Predilecta</h3><span class="tag" id="tagCresc">ano × ano</span></div><div class="chart h-340" id="chGeralGauge"></div></div>
-        <div class="card span-4"><div class="card-h"><h3>Participação por marca</h3><span class="tag">faturamento</span></div><div class="chart h-340" id="chGeralShare"></div></div>
-        <div class="card span-8"><div class="card-h"><h3>Top 10 vendedores</h3><span class="tag">faturamento consolidado</span></div><div class="chart h-340" id="chGeralTop"></div></div>
-        <div class="card span-12"><div class="card-h"><h3>Ticket médio por cliente positivado — Predilecta</h3><span class="tag">faturamento ÷ positivação</span></div><div class="chart h-280" id="chGeralTicket"></div></div>
+        <div class="card span-4">
+          <div class="card-h"><h3>Atingimento da Meta</h3><span class="tag" id="tagMetaSup">Supervisor 342</span></div>
+          <div class="chart h-340" id="chGeralGauge"></div>
+        </div>
+        <div class="card span-8">
+          <div class="card-h"><h3>Realizado × Meta por Indústria</h3><span class="tag" id="tagGeralInd">Faturamento vs Meta</span></div>
+          <div class="chart h-340" id="chGeralInd"></div>
+        </div>
+        <div class="card span-7">
+          <div class="card-h"><h3>Evolução Diária — Faturamento × Pedidos</h3><span class="tag" id="tagGeralDiario">dia a dia + positivação</span></div>
+          <div class="chart h-340" id="chGeralDiario"></div>
+        </div>
+        <div class="card span-5">
+          <div class="card-h"><h3>Atingimento por Vendedor (%)</h3><span class="tag">linha tracejada = 100%</span></div>
+          <div class="chart h-340" id="chGeralRcaPct"></div>
+        </div>
+        <div class="card span-12">
+          <div class="card-h"><h3>Painel Consolidado por Indústria / Departamento</h3><span class="tag">clique na linha para detalhar a indústria</span></div>
+          <div class="table-wrap" id="tbGeralInd"></div>
+        </div>
       </div>
     </section>
 
-    <!-- ================= PREDILECTA ================= -->
-    <section class="page" id="pg-predilecta">
-      <div class="kpis" id="kpiPred"></div>
+    <!-- ================= METAS & INDÚSTRIAS ================= -->
+    <section class="page" id="pg-industrias">
+      <div class="rca-selector-bar">
+        <div class="rca-sel-title">
+          <span class="ico">▲</span>
+          <div>
+            <div class="rca-sel-label">Selecionar Indústria / Departamento</div>
+            <div class="muted" style="font-size:12px">Clique em uma indústria para ver meta por vendedor, positivação diária, seções e produtos com estoque</div>
+          </div>
+        </div>
+        <div class="toolbar" style="margin:0">
+          <select id="selInd" class="select"></select>
+        </div>
+      </div>
+      <div class="rca-pills" id="pillsInd"></div>
+
+      <div class="detail-h" style="margin-bottom:14px">
+        <h2 id="indNome">Indústria</h2>
+        <span class="tag" id="indSubTag">Meta &amp; Desempenho</span>
+      </div>
+      <div class="kpis" id="kpiInd"></div>
+
       <div class="grid">
-        <div class="card span-7"><div class="card-h"><h3>Faturamento por seção</h3><span class="tag" id="tagPredAnos">ano × ano</span></div><div class="chart h-520" id="chPredSecoes"></div></div>
-        <div class="card span-5"><div class="card-h"><h3>Variação % por seção</h3><span class="tag">crescimento</span></div><div class="chart h-520" id="chPredVar"></div></div>
-        <div class="card span-6"><div class="card-h"><h3>Faturamento × Positivação mensal</h3><span class="tag">comparativo</span></div><div class="chart h-340" id="chPredMensal"></div></div>
-        <div class="card span-6"><div class="card-h"><h3>Mapa de participação</h3><span class="tag" id="tagPredTree">ano atual</span></div><div class="chart h-340" id="chPredTree"></div></div>
-        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — seção × mês</h3><span class="tag">faturamento</span></div><div class="chart h-460" id="chPredHeat"></div></div>
-        <div class="card span-12"><div class="card-h"><h3>Detalhamento por seção</h3><span class="tag">clique no cabeçalho para ordenar</span></div><div class="table-wrap" id="tbPred"></div></div>
+        <div class="card span-7">
+          <div class="card-h"><h3>Realizado × Meta por Vendedor na Indústria</h3><span class="tag">faturamento vs meta individual</span></div>
+          <div class="chart h-380" id="chIndRca"></div>
+        </div>
+        <div class="card span-5">
+          <div class="card-h"><h3>Top Seções da Indústria</h3><span class="tag">vinculado a PRODUTOS</span></div>
+          <div class="chart h-380" id="chIndSecoes"></div>
+        </div>
+        <div class="card span-12">
+          <div class="card-h"><h3>Evolução Diária — Faturamento × Positivação Diária</h3><span class="tag" id="tagIndPosDia">meta positivação diária</span></div>
+          <div class="chart h-300" id="chIndDiario"></div>
+        </div>
+        <div class="card span-12">
+          <div class="card-h">
+            <h3>Produtos Vendidos na Indústria</h3>
+            <div class="inline-filters">
+              <select id="selIndSecao" class="select select-sm"></select>
+              <input type="search" id="buscaIndProd" class="search search-sm" placeholder="Buscar produto ou código...">
+            </div>
+          </div>
+          <div class="table-wrap tall" id="tbIndProds"></div>
+        </div>
+        <div class="card span-12">
+          <div class="card-h"><h3>Matriz de Atingimento — Vendedor × Indústria (% da Meta)</h3><span class="tag">mapa de calor das 11 indústrias</span></div>
+          <div class="chart h-460" id="chIndHeat"></div>
+        </div>
       </div>
     </section>
 
-    <!-- ================= CAMIL ================= -->
-    <section class="page" id="pg-camil">
-      <div class="kpis" id="kpiCamil"></div>
-      <div class="grid">
-        <div class="card span-5"><div class="card-h"><h3>Departamentos e seções</h3><span class="tag">clique para expandir</span></div><div class="chart h-420" id="chCamilSun"></div></div>
-        <div class="card span-7"><div class="card-h"><h3>Faturamento mensal por departamento</h3><span class="tag">+ positivação</span></div><div class="chart h-420" id="chCamilMensal"></div></div>
-        <div class="card span-6"><div class="card-h"><h3>Top seções</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chCamilSecoes"></div></div>
-        <div class="card span-6"><div class="card-h"><h3>Vendedores por departamento</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chCamilRca"></div></div>
-      </div>
-    </section>
-
-    <!-- ================= VENDEDORES ================= -->
+    <!-- ================= VENDEDORES (RCA) ================= -->
     <section class="page" id="pg-vendedores">
       <div class="rca-selector-bar">
         <div class="rca-sel-title">
           <span class="ico">◉</span>
           <div>
             <div class="rca-sel-label">Selecionar Vendedor (RCA)</div>
-            <div class="muted" style="font-size:12px">Clique em um vendedor abaixo para abrir a ficha completa de desempenho</div>
+            <div class="muted" style="font-size:12px">Apenas RCAs presentes na planilha de metas (11 vendedores + RCA 133 do Supervisor Roberto)</div>
           </div>
         </div>
         <div class="toolbar" style="margin:0">
-          <div class="seg" id="segMarca">
-            <button data-v="todas" class="on">Todas as marcas</button>
-            <button data-v="Predilecta">Predilecta</button>
-            <button data-v="Camil">Camil</button>
-          </div>
           <select id="selRca" class="select"></select>
           <input type="search" id="buscaRca" class="search" placeholder="Filtrar vendedor ou código...">
         </div>
@@ -114,40 +178,148 @@
         </div>
         <div class="kpis" id="kpiRca"></div>
         <div class="grid">
-          <div class="card span-5"><div class="card-h"><h3>Faturamento mensal do vendedor</h3><span class="tag">por marca</span></div><div class="chart h-340" id="chRcaMensal"></div></div>
-          <div class="card span-4"><div class="card-h"><h3>Seções vendidas</h3><span class="tag">participação</span></div><div class="chart h-340" id="chRcaSecoes"></div></div>
-          <div class="card span-3"><div class="card-h"><h3>Perfil × média da equipe</h3><span class="tag">índice</span></div><div class="chart h-340" id="chRcaRadar"></div></div>
-          <div class="card span-12"><div class="card-h"><h3>Detalhamento por Departamento / Seção do Vendedor</h3><span class="tag" id="tagRcaTabela">mês a mês</span></div><div class="table-wrap" id="tbRcaSecoes"></div></div>
+          <div class="card span-7">
+            <div class="card-h"><h3>Realizado × Meta por Indústria</h3><span class="tag">faturamento vs meta do vendedor</span></div>
+            <div class="chart h-380" id="chRcaInd"></div>
+          </div>
+          <div class="card span-5">
+            <div class="card-h"><h3>Evolução Diária do Vendedor</h3><span class="tag">faturamento + positivação</span></div>
+            <div class="chart h-380" id="chRcaDiario"></div>
+          </div>
+          <div class="card span-12">
+            <div class="card-h"><h3>Detalhamento de Metas por Indústria do Vendedor</h3><span class="tag">realizado, pedidos, devolução e positivação</span></div>
+            <div class="table-wrap" id="tbRcaInd"></div>
+          </div>
+          <div class="card span-5">
+            <div class="card-h"><h3>Top Seções Vendidas</h3><span class="tag">participação</span></div>
+            <div class="chart h-340" id="chRcaSecoes"></div>
+          </div>
+          <div class="card span-7">
+            <div class="card-h">
+              <h3>Top Produtos do Vendedor</h3>
+              <div class="inline-filters">
+                <select id="selRcaDep" class="select select-sm"></select>
+                <input type="search" id="buscaRcaProd" class="search search-sm" placeholder="Filtrar produto...">
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:340px" id="tbRcaProds"></div>
+          </div>
         </div>
       </div>
 
       <div class="grid">
-        <div class="card span-7"><div class="card-h"><h3>Ranking geral da equipe</h3><span class="tag">clique em um vendedor para detalhar</span></div><div class="table-wrap tall" id="tbRca"></div></div>
-        <div class="card span-5"><div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = caixas</span></div><div class="chart h-460" id="chRcaScatter"></div></div>
-        <div class="card span-12"><div class="card-h"><h3>Mapa de calor — vendedor × mês</h3><span class="tag">faturamento</span></div><div class="chart h-420" id="chRcaHeat"></div></div>
+        <div class="card span-7">
+          <div class="card-h"><h3>Ranking Geral da Equipe</h3><span class="tag">clique para abrir ficha</span></div>
+          <div class="table-wrap tall" id="tbRca"></div>
+        </div>
+        <div class="card span-5">
+          <div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = peso bruto · cor = % meta</span></div>
+          <div class="chart h-460" id="chRcaScatter"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= OPERAÇÕES & PRODUTOS ================= -->
+    <section class="page" id="pg-operacoes">
+      <div class="sub-tabs" id="segOpTab">
+        <button data-v="status" class="on">Carteira em Aberto (Status)</button>
+        <button data-v="devolucoes">Devoluções</button>
+        <button data-v="produtos">Catálogo de Produtos &amp; Seções</button>
+      </div>
+
+      <!-- Sub-aba Status -->
+      <div class="op-pane active" id="op-status">
+        <div class="kpis" id="kpiStatus"></div>
+        <div class="grid">
+          <div class="card span-5">
+            <div class="card-h"><h3>Pedidos em Aberto por Situação</h3><span class="tag">valor em R$</span></div>
+            <div class="chart h-340" id="chStatusDonut"></div>
+          </div>
+          <div class="card span-7">
+            <div class="card-h"><h3>Valor em Aberto por Vendedor (RCA)</h3><span class="tag">Liberado · Montado · Bloqueado</span></div>
+            <div class="chart h-340" id="chStatusRca"></div>
+          </div>
+          <div class="card span-12">
+            <div class="card-h">
+              <h3>Lista de Pedidos em Aberto da Equipe</h3>
+              <div class="inline-filters">
+                <select id="selStatusSit" class="select select-sm">
+                  <option value="">Todas as situações</option>
+                  <option value="BLOQUEADO">BLOQUEADO</option>
+                  <option value="MONTADO">MONTADO</option>
+                  <option value="LIBERADO">LIBERADO</option>
+                </select>
+                <select id="selStatusRca" class="select select-sm"></select>
+              </div>
+            </div>
+            <div class="table-wrap tall" id="tbStatus"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-aba Devoluções -->
+      <div class="op-pane" id="op-devolucoes">
+        <div class="kpis" id="kpiDev"></div>
+        <div class="grid">
+          <div class="card span-6">
+            <div class="card-h"><h3>Devoluções por Vendedor (RCA)</h3><span class="tag">valor devolvido</span></div>
+            <div class="chart h-340" id="chDevRca"></div>
+          </div>
+          <div class="card span-6">
+            <div class="card-h"><h3>Devoluções por Departamento</h3><span class="tag">vinculado a PRODUTOS</span></div>
+            <div class="chart h-340" id="chDevDep"></div>
+          </div>
+          <div class="card span-12">
+            <div class="card-h">
+              <h3>Detalhamento das Devoluções</h3>
+              <div class="inline-filters">
+                <select id="selDevRca" class="select select-sm"></select>
+                <input type="search" id="buscaDev" class="search search-sm" placeholder="Buscar cliente, produto ou NF...">
+              </div>
+            </div>
+            <div class="table-wrap tall" id="tbDev"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-aba Produtos -->
+      <div class="op-pane" id="op-produtos">
+        <div class="kpis" id="kpiProds"></div>
+        <div class="grid">
+          <div class="card span-12">
+            <div class="card-h">
+              <h3>Produtos Movimentados pela Equipe (Departamento › Seção › Produto)</h3>
+              <div class="inline-filters">
+                <select id="selCatDep" class="select select-sm"></select>
+                <select id="selCatSec" class="select select-sm"></select>
+                <input type="search" id="buscaCatProd" class="search search-sm" placeholder="Buscar produto, código ou marca...">
+              </div>
+            </div>
+            <div class="table-wrap tall" id="tbCatProds"></div>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- ================= FONTES ================= -->
     <section class="page" id="pg-fontes">
       <div class="grid">
-        <div class="card span-12"><div class="card-h"><h3>Planilhas carregadas</h3><span class="tag" id="tagOrigem"></span></div><div class="table-wrap" id="tbFontes"></div></div>
-        <div class="card span-6">
-          <div class="card-h"><h3>Como atualizar o dashboard</h3></div>
-          <ol class="steps">
-            <li>No WinThor, gere o relatório normalmente e exporte para <b>Excel (.xlsx)</b>.</li>
-            <li>Salve (ou substitua) o arquivo na pasta <code>TRABALHOS ARGON\RELATORIOS ERP</code>.</li>
-            <li>Mantenha <b>Predilecta</b> ou <b>Camil</b> no nome do arquivo para o sistema identificar a marca.</li>
-            <li>Clique em <b>Atualizar dados</b> no menu lateral. Pronto!</li>
-          </ol>
+        <div class="card span-12">
+          <div class="card-h"><h3>Planilhas Lidas &amp; Filtragem Aplicada</h3><span class="tag" id="tagOrigem"></span></div>
+          <div class="table-wrap" id="tbFontes"></div>
         </div>
         <div class="card span-6">
-          <div class="card-h"><h3>Nomes dos vendedores</h3></div>
-          <p class="muted">Os relatórios trazem apenas o código do RCA. Para exibir os nomes, crie o arquivo
-            <code>vendedores.csv</code> na pasta <code>RELATORIOS ERP</code> no formato:</p>
-          <pre class="code">codigo;nome
-215;João Silva
-293;Maria Souza</pre>
+          <div class="card-h"><h3>RCAs Monitorados (Arquivo de Metas)</h3><span class="tag" id="tagRcasCount"></span></div>
+          <div class="table-wrap" style="max-height:360px" id="tbFontesRcas"></div>
+        </div>
+        <div class="card span-6">
+          <div class="card-h"><h3>Como adicionar a base de 2025 e atualizar</h3></div>
+          <ol class="steps">
+            <li>Exporte os mesmos relatórios do ERP para <b>2025</b> (Faturamento, Pedido Vendas e Devolução) e salve na pasta <code>TRABALHOS ARGON\RELATORIOS ERP</code> — pode manter os de 2026 e adicionar os de 2025 com sufixo no nome (ex.: <code>INPUT - ARGON - FATURAMENTO 2025.xlsx</code>) ou exportar tudo num único arquivo.</li>
+            <li>O sistema cruza automaticamente apenas os <b>RCAs presentes em Metas (Time e Supervisor).xlsx</b> e vincula cada produto ao seu <b>Departamento, Seção e Estoque</b> de <code>INPUT - ARGON - PRODUTOS.xlsx</code>.</li>
+            <li>No menu lateral (pelo servidor local <code>iniciar-dashboard.bat</code>), clique em <b>Atualizar dados</b> para reprocessar e publicar no link fixo 24h.</li>
+            <li>Assim que existir o mesmo mês em 2025 e 2026 (ex.: Nov/2025 e Nov/2026), o comparativo <b>ano × ano (YoY)</b> aparece automaticamente nos KPIs e gráficos!</li>
+          </ol>
         </div>
       </div>
     </section>
