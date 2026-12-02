@@ -1,708 +1,1478 @@
 /* =====================================================================
-   ARGON · Dashboard Comercial
-   Lê window.DADOS (gerado por atualizar-dados.ps1) e monta os gráficos.
+   ARGON · Painel de Metas e Vendas (v2)
+   Lê window.DADOS (gerado por atualizar-dados.ps1) e renderiza o painel.
    ===================================================================== */
 (() => {
 'use strict';
 
-const D = window.DADOS || { relatorios: [], vendedores: {} };
-const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-const MES_NOME = { jan:'Jan', fev:'Fev', mar:'Mar', abr:'Abr', mai:'Mai', jun:'Jun', jul:'Jul', ago:'Ago', set:'Set', out:'Out', nov:'Nov', dez:'Dez' };
-const COR = { cyan:'#22d3ee', violet:'#a78bfa', green:'#34d399', pink:'#f472b6', amber:'#fbbf24', red:'#fb7185', blue:'#60a5fa', teal:'#2dd4bf' };
+const D = window.DADOS || {};
+const COR = {
+  cyan: '#22d3ee', violet: '#a78bfa', green: '#34d399',
+  pink: '#f472b6', amber: '#fbbf24', red: '#fb7185',
+  blue: '#60a5fa', teal: '#2dd4bf'
+};
 const PALETA = [COR.cyan, COR.violet, COR.green, COR.pink, COR.amber, COR.blue, COR.red, COR.teal, '#818cf8', '#f97316', '#4ade80', '#e879f9'];
-const MARCA_COR = { Predilecta: COR.green, Camil: COR.cyan };
+const MES_NOME = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const MES_CURTO = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 /* ---------------- utilidades ---------------- */
 const $ = s => document.querySelector(s);
-const uniq = a => [...new Set(a)];
-const ordMes = a => a.slice().sort((x, y) => MESES.indexOf(x) - MESES.indexOf(y));
-const nf = (v, d = 0) => v == null || isNaN(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
-const brl = v => v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+const nf = (v, d = 0) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const brl = v => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const brl2 = v => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const brlC = v => {
   if (v == null || isNaN(v)) return '—';
-  const a = Math.abs(v);
-  if (a >= 1e6) return 'R$ ' + nf(v / 1e6, 2) + ' mi';
-  if (a >= 1e3) return 'R$ ' + nf(v / 1e3, 1) + ' mil';
-  return 'R$ ' + nf(v, 0);
+  const a = Math.abs(v), sig = v < 0 ? '-' : '';
+  if (a >= 1e6) return sig + 'R$ ' + nf(a / 1e6, 2) + ' mi';
+  if (a >= 1e3) return sig + 'R$ ' + nf(a / 1e3, 1) + ' mil';
+  return sig + 'R$ ' + nf(a, 0);
 };
-const pct = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + nf(v * 100, 1) + '%';
+const pct = (v, signed = false) => {
+  if (v == null || !isFinite(v)) return '—';
+  return (signed && v > 0 ? '+' : '') + nf(v * 100, 1) + '%';
+};
 const varPct = (a, b) => (a == null || !b) ? null : (a - b) / b;
-const curto = s => String(s || '').replace(/^\d+\s*-\s*/, '').replace(/^(PREDILECTA|CAMIL)\s*-\s*/i, '').replace(/\s+/g, ' ').trim();
-const nomeRca = c => D.vendedores && D.vendedores[c] ? D.vendedores[c] : `RCA ${c}`;
-const nomeRcaCod = c => D.vendedores && D.vendedores[c] ? `${D.vendedores[c]} (${c})` : `RCA ${c}`;
-const mesesTxt = ms => ms.length ? `${MES_NOME[ms[0]]}–${MES_NOME[ms[ms.length - 1]]}` : '';
-
-/* ---------------- preparação dos relatórios ---------------- */
-D.relatorios.forEach(r => {
-  r.colIdx = {};
-  r.colunas.forEach((c, i) => { r.colIdx[`${c.ano}|${c.mes}|${c.m}`] = i; });
-  r.rowIdx = {};
-  r.linhas.forEach(l => { r.rowIdx[l.d.join('|')] = l; });
-  r.anos = uniq(r.colunas.map(c => c.ano).filter(a => a !== 'Total')).sort();
-  r.ano = r.anos[r.anos.length - 1] || 'Total';
-  r.anoAnt = r.anos.length > 1 ? r.anos[r.anos.length - 2] : null;
-  r.meses = ordMes(uniq(r.colunas.filter(c => c.ano === r.ano).map(c => c.mes).filter(m => m !== 'Total')));
-});
-const R = {
-  predHist: D.relatorios.find(r => r.marca === 'Predilecta' && !r.dims.includes('rca')),
-  predRca:  D.relatorios.find(r => r.marca === 'Predilecta' && r.dims.includes('rca')),
-  camil:    D.relatorios.find(r => r.marca === 'Camil' && r.dims.includes('rca')),
+const fmtData = iso => iso && iso.length >= 10 ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : (iso || '—');
+const fmtDataFull = iso => iso && iso.length >= 10 ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : (iso || '—');
+const fmtPeriodo = pk => {
+  if (!pk) return '—';
+  const [y, m] = pk.split('-').map(Number);
+  return `${MES_NOME[m] || m} / ${y}`;
+};
+const fmtPeriodoCurto = pk => {
+  if (!pk) return '—';
+  const [y, m] = pk.split('-').map(Number);
+  return `${MES_CURTO[m] || m}/${y}`;
+};
+const corMeta = p => {
+  if (p == null || !isFinite(p)) return COR.violet;
+  if (p >= 1) return COR.green;
+  if (p >= 0.8) return COR.cyan;
+  if (p >= 0.6) return COR.amber;
+  return COR.red;
+};
+const clsMeta = p => {
+  if (p == null || !isFinite(p)) return 'muted';
+  if (p >= 1) return 'ok';
+  if (p >= 0.8) return 'info';
+  if (p >= 0.6) return 'warn';
+  return 'danger';
+};
+const progHTML = (p, showPct = true) => {
+  if (p == null || !isFinite(p)) return '<span class="muted">—</span>';
+  const cor = corMeta(p);
+  const w = Math.max(0, Math.min(100, p * 100));
+  return `<span class="prog-wrap"><span class="prog-bar"><span style="width:${w.toFixed(1)}%;background:${cor}"></span></span>${showPct ? `<b style="color:${cor}">${nf(p * 100, 1)}%</b>` : ''}</span>`;
 };
 
-function val(rep, sel, ano, mes, m) {
-  if (!rep) return null;
-  const row = rep.rowIdx[rep.dims.map(k => sel[k] ?? 'Total').join('|')];
-  if (!row) return null;
-  const i = rep.colIdx[`${ano}|${mes}|${m}`];
-  return i == null ? null : row.v[i];
-}
-function membros(rep, dim, sel = {}) {
-  if (!rep) return [];
-  const di = rep.dims.indexOf(dim);
-  if (di < 0) return [];
-  const out = new Set();
-  rep.linhas.forEach(l => {
-    if (l.d[di] === 'Total') return;
-    for (const k in sel) { const ki = rep.dims.indexOf(k); if (ki >= 0 && l.d[ki] !== sel[k]) return; }
-    out.add(l.d[di]);
-  });
-  return [...out];
-}
-const somaPor = (rep, sobre, fixo, ano, mes, m) =>
-  membros(rep, sobre, fixo).reduce((s, x) => s + (val(rep, { ...fixo, [sobre]: x }, ano, mes, m) || 0), 0);
+/* ---------------- índices de metadados ---------------- */
+const SUP = D.supervisor || { cod: '342', rcaCod: '133', nome: 'Supervisor Roberto', metaTotal: 0, metasPorDep: {} };
+const IND_LISTA = D.industrias || [];
+const IND_MAP = Object.fromEntries(IND_LISTA.map(i => [i.cod, i]));
+const DEP_MAP = D.departamentos || {};
+const VEND_LISTA = D.vendedores || [];
+const VEND_MAP = Object.fromEntries(VEND_LISTA.map(v => [v.cod, v]));
+const PERIODOS = D.periodosLista || [];
 
-/* ---------------- ECharts: tema e registro ---------------- */
+const nomeDep = cod => {
+  if (IND_MAP[cod]) return IND_MAP[cod].nome;
+  if (DEP_MAP[cod]) return DEP_MAP[cod].nome;
+  return `Dep. ${cod}`;
+};
+const depNaMeta = cod => !!IND_MAP[cod] || !!(DEP_MAP[cod] && DEP_MAP[cod].naMeta);
+const nomeRca = cod => VEND_MAP[cod] ? VEND_MAP[cod].nome : `RCA ${cod}`;
+const isSupRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehSupervisorRca) || cod === SUP.rcaCod;
+
+/* ---------------- estado global ---------------- */
+const state = {
+  pagina: 'geral',
+  periodo: PERIODOS[PERIODOS.length - 1] || null,
+  escopo: 'meta',      // 'meta' | 'todos'
+  comSupRca: true,     // incluir RCA 133
+  indSel: IND_LISTA[0]?.cod || null,
+  rcaSel: VEND_LISTA[0]?.cod || null,
+  opTab: 'status'
+};
+
+function getPer(pk = state.periodo) {
+  return pk && D.periodos ? D.periodos[pk] : null;
+}
+function getPerAnt(pk = state.periodo) {
+  if (!pk) return null;
+  const [y, m] = pk.split('-');
+  const ant = `${Number(y) - 1}-${m}`;
+  return D.periodos && D.periodos[ant] ? D.periodos[ant] : null;
+}
+function rcaPermitido(rca) {
+  return state.comSupRca || !isSupRca(rca);
+}
+function depPermitido(dep) {
+  return state.escopo === 'todos' || depNaMeta(dep);
+}
+function globalSetKey() {
+  return `${state.escopo === 'meta' ? 'm1' : 'm0'}_${state.comSupRca ? 's1' : 's0'}`;
+}
+
+/* ---------------- ECharts ---------------- */
 const charts = {};
 const BASE = {
   backgroundColor: 'transparent',
   textStyle: { color: '#9fb3c8', fontFamily: 'Segoe UI, system-ui, sans-serif' },
   color: PALETA,
-  animationDuration: 900, animationEasing: 'cubicOut',
+  animationDuration: 650, animationEasing: 'cubicOut',
   tooltip: {
-    backgroundColor: 'rgba(10,18,32,.95)', borderColor: 'rgba(34,211,238,.35)', borderWidth: 1,
-    textStyle: { color: '#e6eefb', fontSize: 12.5 }, extraCssText: 'box-shadow:0 8px 30px rgba(0,0,0,.5);border-radius:10px;backdrop-filter:blur(6px)'
-  },
+    backgroundColor: 'rgba(10,18,32,.96)', borderColor: 'rgba(34,211,238,.38)', borderWidth: 1,
+    textStyle: { color: '#e6eefb', fontSize: 12.2 },
+    extraCssText: 'box-shadow:0 8px 30px rgba(0,0,0,.55);border-radius:10px;backdrop-filter:blur(6px)'
+  }
 };
 const eixo = (extra = {}) => ({
-  axisLine: { lineStyle: { color: 'rgba(120,190,255,.18)' } }, axisTick: { show: false },
-  splitLine: { lineStyle: { color: 'rgba(120,190,255,.07)', type: 'dashed' } }, ...extra,
-  axisLabel: { color: '#7f93ad', fontSize: 11.5, hideOverlap: true, ...(extra.axisLabel || {}) },
-  ...(extra.type === 'value' && extra.splitNumber == null ? { splitNumber: 4 } : {})
+  axisLine: { lineStyle: { color: 'rgba(120,190,255,.18)' } },
+  axisTick: { show: false },
+  splitLine: { lineStyle: { color: 'rgba(120,190,255,.07)', type: 'dashed' } },
+  ...extra,
+  axisLabel: { color: '#8ca0b8', fontSize: 11, hideOverlap: true, ...(extra.axisLabel || {}) }
 });
-const legenda = (extra = {}) => ({ textStyle: { color: '#9fb3c8' }, icon: 'roundRect', itemWidth: 12, itemHeight: 8, top: 0, ...extra });
+const legenda = (extra = {}) => ({ textStyle: { color: '#9fb3c8', fontSize: 11.5 }, icon: 'roundRect', itemWidth: 11, itemHeight: 7, top: 0, ...extra });
 const grad = (c1, c2, horiz = false) => new echarts.graphic.LinearGradient(0, 0, horiz ? 1 : 0, horiz ? 0 : 1, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]);
 const alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
 
 function chart(id, opt) {
   const el = document.getElementById(id);
   if (!el) return null;
-  if (!opt) { el.innerHTML = '<div class="empty">Sem dados para este gráfico</div>'; return null; }
+  if (!opt) {
+    if (charts[id]) { charts[id].dispose(); delete charts[id]; }
+    el.innerHTML = '<div class="empty">Sem dados para este gráfico no filtro atual</div>';
+    return null;
+  }
   let c = charts[id];
-  if (!c) { c = echarts.init(el, null, { renderer: 'canvas' }); charts[id] = c; }
+  if (!c) {
+    el.innerHTML = '';
+    c = echarts.init(el, null, { renderer: 'canvas' });
+    charts[id] = c;
+  }
   c.setOption({ ...BASE, ...opt, tooltip: { ...BASE.tooltip, ...(opt.tooltip || {}) } }, true);
   return c;
 }
 window.addEventListener('resize', () => Object.values(charts).forEach(c => c.resize()));
 
 /* ---------------- KPIs ---------------- */
-function kpiHTML(k) {
-  const d = k.delta == null ? '' : `<span class="delta ${k.delta >= 0 ? 'up' : 'down'}">${k.delta >= 0 ? '▲' : '▼'} ${pct(k.delta).replace('+', '')}</span>`;
-  return `<div class="kpi" style="--accent:${k.cor || 'var(--grad)'}">
-    <div class="kpi-l">${k.label}</div>
-    <div class="kpi-v">${k.valor}</div>
-    <div class="kpi-s">${d}<span>${k.sub || ''}</span></div>
-    ${k.spark ? `<div class="kpi-spark" id="${k.spark.id}"></div>` : ''}
-  </div>`;
-}
 function renderKpis(el, lista) {
-  el.innerHTML = lista.map(kpiHTML).join('');
-  lista.filter(k => k.spark).forEach(k => {
-    const cor = k.spark.cor || COR.cyan;
-    chart(k.spark.id, {
-      animation: false, grid: { left: 0, right: 0, top: 2, bottom: 2 },
-      xAxis: { type: 'category', show: false, data: k.spark.data.map((_, i) => i) }, yAxis: { type: 'value', show: false, min: 'dataMin' },
-      tooltip: { show: false },
-      series: [{ type: 'line', data: k.spark.data, smooth: true, symbol: 'none', lineStyle: { width: 2, color: cor }, areaStyle: { color: grad(alpha(cor, .35), alpha(cor, 0)) } }]
-    });
-  });
+  if (!el) return;
+  el.innerHTML = lista.map(k => {
+    const badge = k.badge ? `<span class="delta ${k.badge.cls || 'info'}">${k.badge.txt}</span>` : '';
+    const prog = k.prog != null ? `<div class="kpi-prog"><div class="kpi-prog-fill" style="width:${Math.max(0, Math.min(100, k.prog * 100)).toFixed(1)}%;background:${k.progCor || corMeta(k.prog)}"></div></div>` : '';
+    return `<div class="kpi" style="--accent:${k.cor || 'var(--grad)'}">
+      <div class="kpi-l">${k.label}</div>
+      <div class="kpi-v">${k.valor}</div>
+      <div class="kpi-s">${badge}<span>${k.sub || ''}</span></div>
+      ${prog}
+    </div>`;
+  }).join('');
 }
 
-/* =====================================================================
-   VISÃO GERAL
-   ===================================================================== */
-function renderGeral() {
-  const ph = R.predHist, pr = R.predRca, cm = R.camil;
-  const anoP = ph ? ph.ano : pr?.ano, antP = ph?.anoAnt;
-  const fatP = ph ? val(ph, {}, anoP, 'Total', 'fat') : val(pr, {}, pr?.ano, 'Total', 'fat');
-  const fatPAnt = ph && antP ? val(ph, {}, antP, 'Total', 'fat') : null;
-  const fatC = cm ? val(cm, {}, cm.ano, 'Total', 'fat') : null;
-  const posP = ph ? val(ph, {}, anoP, 'Total', 'pos') : null, posPAnt = ph && antP ? val(ph, {}, antP, 'Total', 'pos') : null;
-  const cxP = ph ? val(ph, {}, anoP, 'Total', 'cx') : null, cxPAnt = ph && antP ? val(ph, {}, antP, 'Total', 'cx') : null;
-  const posC = cm ? val(cm, {}, cm.ano, 'Total', 'pos') : null;
-  const mesesP = ph ? ph.meses : pr ? pr.meses : [];
-  const rcas = uniq([...membros(pr, 'rca'), ...membros(cm, 'rca')]);
-
-
-  renderKpis($('#kpiGeral'), [
-    { label: 'Faturamento total', valor: brlC((fatP || 0) + (fatC || 0)), sub: 'Predilecta + Camil', cor: 'var(--grad)' },
-    { label: `Predilecta ${anoP || ''}`, valor: brlC(fatP), delta: varPct(fatP, fatPAnt), sub: antP ? `vs ${antP} (${mesesTxt(mesesP)})` : '', cor: COR.green,
-      spark: ph ? { id: 'spG1', cor: COR.green, data: mesesP.map(m => val(ph, {}, anoP, m, 'fat') || 0) } : null },
-    { label: `Camil ${cm?.ano || ''}`, valor: brlC(fatC), sub: cm ? mesesTxt(cm.meses) : 'sem dados', cor: COR.cyan,
-      spark: cm ? { id: 'spG2', cor: COR.cyan, data: cm.meses.map(m => val(cm, {}, cm.ano, m, 'fat') || 0) } : null },
-    { label: 'Clientes positivados', valor: nf(posP), delta: varPct(posP, posPAnt), sub: `Predilecta · Camil: ${nf(posC)}`, cor: COR.violet },
-    { label: 'Caixas Predilecta', valor: nf(cxP), delta: varPct(cxP, cxPAnt), sub: antP ? `vs ${nf(cxPAnt)} em ${antP}` : '', cor: COR.amber },
-    { label: 'Vendedores ativos', valor: nf(rcas.length), sub: 'RCAs com venda no período', cor: COR.pink },
-  ]);
-
-  // evolução mensal
-  const meses = ordMes(uniq([...(mesesP || []), ...(cm ? cm.meses : [])]));
-  const series = [];
-  if (ph && antP) series.push({ name: `Predilecta ${antP}`, type: 'bar', barGap: '15%', data: meses.map(m => val(ph, {}, antP, m, 'fat')),
-    itemStyle: { color: 'rgba(52,211,153,.22)', borderColor: 'rgba(52,211,153,.5)', borderWidth: 1, borderRadius: [5, 5, 0, 0] } });
-  if (ph) series.push({ name: `Predilecta ${anoP}`, type: 'bar', data: meses.map(m => val(ph, {}, anoP, m, 'fat')), itemStyle: { color: grad('#34d399', 'rgba(52,211,153,.25)'), borderRadius: [5, 5, 0, 0] } });
-  if (cm) series.push({ name: `Camil ${cm.ano}`, type: 'bar', data: meses.map(m => val(cm, {}, cm.ano, m, 'fat')), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [5, 5, 0, 0] } });
-  series.push({ name: 'Total', type: 'line', smooth: true, symbolSize: 8, data: meses.map(m => (ph ? val(ph, {}, anoP, m, 'fat') || 0 : 0) + (cm ? val(cm, {}, cm.ano, m, 'fat') || 0 : 0)),
-    lineStyle: { width: 3, color: COR.violet, shadowColor: COR.violet, shadowBlur: 12 }, itemStyle: { color: COR.violet, borderColor: '#0b1220', borderWidth: 2 } });
-  chart('chGeralMensal', meses.length ? {
-    legend: legenda(), grid: { left: 10, right: 10, top: 40, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl },
-    xAxis: eixo({ type: 'category', data: meses.map(m => MES_NOME[m]) }), yAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    series
-  } : null);
-
-  // gauge crescimento
-  const cresc = varPct(fatP, fatPAnt);
-  $('#tagCresc').textContent = antP ? `${anoP} × ${antP}` : '—';
-  chart('chGeralGauge', cresc == null ? null : {
-    series: [{
-      type: 'gauge', startAngle: 215, endAngle: -35, min: -50, max: 100, radius: '92%', center: ['50%', '56%'],
-      progress: { show: true, width: 16, roundCap: true, itemStyle: { color: grad('#22d3ee', '#a78bfa', true), shadowColor: 'rgba(34,211,238,.6)', shadowBlur: 16 } },
-      axisLine: { roundCap: true, lineStyle: { width: 16, color: [[1, 'rgba(120,190,255,.08)']] } },
-      pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-      axisLabel: { color: '#5b6b82', distance: -38, fontSize: 10, formatter: v => v % 50 === 0 ? v + '%' : '' },
-      anchor: { show: false }, title: { offsetCenter: [0, '38%'], color: '#8193ab', fontSize: 12 },
-      detail: { valueAnimation: true, offsetCenter: [0, '0%'], fontSize: 38, fontWeight: 700, color: '#e6eefb', formatter: v => (v > 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + '%' },
-      data: [{ value: +(cresc * 100).toFixed(1), name: `${brlC(fatPAnt)} → ${brlC(fatP)}` }]
-    }]
-  });
-
-  // participação
-  const share = [];
-  if (fatP) share.push({ name: 'Predilecta', value: fatP, itemStyle: { color: grad('#34d399', '#059669') } });
-  if (fatC) share.push({ name: 'Camil', value: fatC, itemStyle: { color: grad('#22d3ee', '#0284c7') } });
-  chart('chGeralShare', share.length ? {
-    tooltip: { trigger: 'item', formatter: p => `${p.marker}${p.name}<br><b>${brl(p.value)}</b> (${nf(p.percent, 1)}%)` },
-    legend: legenda({ top: 'bottom', formatter: n => { const s = share.find(x => x.name === n); const t = share.reduce((a, x) => a + x.value, 0); return `${n}  ${nf(s.value / t * 100, 1)}%`; } }),
-    series: [{ type: 'pie', radius: ['50%', '72%'], center: ['50%', '45%'], padAngle: 3, itemStyle: { borderRadius: 8 },
-      label: { show: true, position: 'inside', color: '#fff', fontWeight: 700, fontSize: 12, formatter: p => nf(p.percent, 1) + '%' },
-      data: share }],
-    graphic: [{ type: 'text', left: 'center', top: '41%', style: { text: brlC((fatP || 0) + (fatC || 0)), fill: '#e6eefb', fontSize: 16, fontWeight: 700, textAlign: 'center' } }]
-  } : null);
-
-  // top 10
-  const top = rcas.map(c => ({ c, p: val(pr, { rca: c }, pr?.ano, 'Total', 'fat') || 0, k: val(cm, { rca: c }, cm?.ano, 'Total', 'fat') || 0 }))
-    .map(o => ({ ...o, t: o.p + o.k })).sort((a, b) => b.t - a.t).slice(0, 10).reverse();
-  chart('chGeralTop', top.length ? {
-    legend: legenda(), grid: { left: 10, right: 60, top: 34, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl },
-    xAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }), yAxis: eixo({ type: 'category', data: top.map(o => nomeRca(o.c)) }),
-    series: [
-      { name: 'Predilecta', type: 'bar', stack: 't', data: top.map(o => o.p), itemStyle: { color: grad('rgba(52,211,153,.5)', '#34d399', true) }, barWidth: 14 },
-      { name: 'Camil', type: 'bar', stack: 't', data: top.map(o => o.k), itemStyle: { color: grad('rgba(34,211,238,.5)', '#22d3ee', true), borderRadius: [0, 5, 5, 0] },
-        label: { show: true, position: 'right', color: '#c7d3e4', fontSize: 11, formatter: p => brlC(top[p.dataIndex].t) } }
-    ]
-  } : null);
-
-  // ticket médio
-  if (ph) {
-    const anos = ph.anos;
-    chart('chGeralTicket', {
-      legend: legenda(), grid: { left: 10, right: 20, top: 36, bottom: 0, containLabel: true },
-      tooltip: { trigger: 'axis', valueFormatter: brl },
-      xAxis: eixo({ type: 'category', data: ph.meses.map(m => MES_NOME[m]), boundaryGap: false }),
-      yAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-      series: anos.map((a, i) => {
-        const cor = i === anos.length - 1 ? COR.cyan : COR.violet;
-        return { name: `Ticket ${a}`, type: 'line', smooth: true, symbolSize: 9, data: ph.meses.map(m => { const f = val(ph, {}, a, m, 'fat'), p = val(ph, {}, a, m, 'pos'); return f && p ? +(f / p).toFixed(2) : null; }),
-          lineStyle: { width: 3, color: cor, shadowColor: cor, shadowBlur: 10 }, itemStyle: { color: cor }, areaStyle: { color: grad(alpha(cor, .25), alpha(cor, 0)) } };
-      })
-    });
-  } else chart('chGeralTicket', null);
-}
-
-/* =====================================================================
-   PREDILECTA
-   ===================================================================== */
-function renderPredilecta() {
-  const ph = R.predHist;
-  if (!ph) { $('#kpiPred').innerHTML = '<div class="card">Relatório histórico da Predilecta não encontrado.</div>'; return; }
-  const a = ph.ano, b = ph.anoAnt;
-  const g = (m, ano, mes = 'Total', sel = {}) => val(ph, sel, ano, mes, m);
-  const fat = g('fat', a), fatB = b ? g('fat', b) : null, pos = g('pos', a), posB = b ? g('pos', b) : null;
-  const cx = g('cx', a), cxB = b ? g('cx', b) : null, mix = g('mix', a), mixB = b ? g('mix', b) : null;
-  const tk = fat && pos ? fat / pos : null, tkB = fatB && posB ? fatB / posB : null;
-  const per = mesesTxt(ph.meses);
-
-  renderKpis($('#kpiPred'), [
-    { label: `Faturamento ${a}`, valor: brlC(fat), delta: varPct(fat, fatB), sub: b ? `vs ${brlC(fatB)}` : per, cor: COR.green, spark: { id: 'spP1', cor: COR.green, data: ph.meses.map(m => g('fat', a, m) || 0) } },
-    { label: 'Positivação', valor: nf(pos), delta: varPct(pos, posB), sub: b ? `vs ${nf(posB)} clientes` : '', cor: COR.cyan, spark: { id: 'spP2', cor: COR.cyan, data: ph.meses.map(m => g('pos', a, m) || 0) } },
-    { label: 'Caixas vendidas', valor: nf(cx), delta: varPct(cx, cxB), sub: b ? `vs ${nf(cxB)}` : '', cor: COR.amber },
-    { label: 'Mix de produtos', valor: nf(mix), delta: varPct(mix, mixB), sub: b ? `vs ${nf(mixB)} SKUs` : '', cor: COR.violet },
-    { label: 'Ticket médio', valor: brl(tk), delta: varPct(tk, tkB), sub: 'por cliente positivado', cor: COR.pink },
-  ]);
-
-  const secoes = membros(ph, 'secao').map(s => ({ s, n: curto(s), a: g('fat', a, 'Total', { secao: s }) || 0, b: b ? g('fat', b, 'Total', { secao: s }) || 0 : 0 }))
-    .sort((x, y) => x.a - y.a);
-  $('#tagPredAnos').textContent = b ? `${b} × ${a} (${per})` : a;
-  chart('chPredSecoes', {
-    legend: legenda(), grid: { left: 10, right: 60, top: 34, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl },
-    xAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    yAxis: eixo({ type: 'category', data: secoes.map(o => o.n), axisLabel: { color: '#9fb3c8', fontSize: 11 } }),
-    series: [
-      ...(b ? [{ name: b, type: 'bar', data: secoes.map(o => o.b), barGap: '10%', itemStyle: { color: 'rgba(167,139,250,.35)', borderRadius: [0, 4, 4, 0] } }] : []),
-      { name: a, type: 'bar', data: secoes.map(o => o.a), itemStyle: { color: grad('rgba(52,211,153,.35)', '#34d399', true), borderRadius: [0, 4, 4, 0] },
-        label: { show: true, position: 'right', color: '#c7d3e4', fontSize: 10.5, formatter: p => brlC(p.value) } }
-    ]
-  });
-
-  const vars = secoes.filter(o => o.b > 0).map(o => ({ n: o.n, v: (o.a - o.b) / o.b })).sort((x, y) => x.v - y.v);
-  chart('chPredVar', vars.length ? {
-    grid: { left: 10, right: 50, top: 10, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: v => pct(v / 100) },
-    xAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: v => v + '%' } }),
-    yAxis: eixo({ type: 'category', data: vars.map(o => o.n), axisLabel: { color: '#9fb3c8', fontSize: 11 } }),
-    series: [{ type: 'bar', name: 'Variação', barWidth: 12, data: vars.map(o => ({ value: +(o.v * 100).toFixed(1),
-      itemStyle: { color: o.v >= 0 ? grad('rgba(52,211,153,.3)', '#34d399', true) : grad('#fb7185', 'rgba(251,113,133,.3)', true), borderRadius: o.v >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] } })),
-      label: { show: true, position: 'right', color: '#c7d3e4', fontSize: 10.5, formatter: p => pct(p.value / 100) } }]
-  } : null);
-
-  // mensal fat x positivação
-  const ser = [];
-  ph.anos.forEach((ano, i) => {
-    const atual = i === ph.anos.length - 1, cor = atual ? COR.green : COR.violet;
-    ser.push({ name: `Faturamento ${ano}`, type: 'bar', data: ph.meses.map(m => g('fat', ano, m)), itemStyle: { color: atual ? grad('#34d399', 'rgba(52,211,153,.2)') : 'rgba(167,139,250,.3)', borderRadius: [5, 5, 0, 0] } });
-    ser.push({ name: `Positivação ${ano}`, type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 8, data: ph.meses.map(m => g('pos', ano, m)), lineStyle: { width: 2.5, color: atual ? COR.cyan : COR.pink, type: atual ? 'solid' : 'dashed' }, itemStyle: { color: atual ? COR.cyan : COR.pink } });
-  });
-  chart('chPredMensal', {
-    legend: legenda({ type: 'scroll' }), grid: { left: 10, right: 10, top: 40, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', formatter: ps => ps[0].axisValue + '<br>' + ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.startsWith('Fat') ? brl(p.value) : nf(p.value)}</b>`).join('<br>') },
-    xAxis: eixo({ type: 'category', data: ph.meses.map(m => MES_NOME[m]) }),
-    yAxis: [eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false }, axisLabel: { color: '#7f93ad' } })],
-    series: ser
-  });
-
-  // treemap
-  $('#tagPredTree').textContent = a;
-  chart('chPredTree', {
-    tooltip: { formatter: p => `${p.name}<br><b>${brl(p.value)}</b> (${nf(p.value / fat * 100, 1)}%)` },
-    series: [{ type: 'treemap', roam: false, nodeClick: false, breadcrumb: { show: false }, width: '100%', height: '100%', top: 0, left: 0,
-      itemStyle: { borderColor: '#0b1220', borderWidth: 3, gapWidth: 3, borderRadius: 6 },
-      label: { show: true, formatter: p => `{n|${p.name}}\n{v|${brlC(p.value)}}`, rich: { n: { fontSize: 11, color: '#fff', fontWeight: 600 }, v: { fontSize: 11, color: 'rgba(255,255,255,.75)', padding: [4, 0, 0, 0] } } },
-      data: secoes.filter(o => o.a > 0).sort((x, y) => y.a - x.a).map((o, i) => ({ name: o.n, value: o.a, itemStyle: { color: grad(alpha(PALETA[i % PALETA.length], .85), alpha(PALETA[i % PALETA.length], .45)) } }))
-    }]
-  });
-
-  // heatmap
-  const sh = secoes.slice().reverse();
-  const hd = []; let mx = 0;
-  sh.forEach((o, yi) => ph.meses.forEach((m, xi) => { const v = g('fat', a, m, { secao: o.s }); if (v != null) { hd.push([xi, yi, v]); mx = Math.max(mx, v); } }));
-  chart('chPredHeat', {
-    grid: { left: 10, right: 20, top: 10, bottom: 60, containLabel: true },
-    tooltip: { formatter: p => `${sh[p.value[1]].n} · ${MES_NOME[ph.meses[p.value[0]]]}<br><b>${brl(p.value[2])}</b>` },
-    xAxis: eixo({ type: 'category', data: ph.meses.map(m => `${MES_NOME[m]}/${a}`), splitArea: { show: false } }),
-    yAxis: eixo({ type: 'category', data: sh.map(o => o.n), inverse: true, axisLabel: { color: '#9fb3c8', fontSize: 11 } }),
-    visualMap: { min: 0, max: mx || 1, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 260, textStyle: { color: '#8193ab' },
-      inRange: { color: ['#0b1a2e', '#0e4d6e', '#0891b2', '#22d3ee', '#a78bfa', '#f0abfc'] }, formatter: v => brlC(v) },
-    series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: '#0b1220', borderWidth: 2, borderRadius: 4 },
-      label: { show: true, color: '#e6eefb', fontSize: 10, formatter: p => p.value[2] >= 1000 ? nf(p.value[2] / 1000, 1) + 'k' : nf(p.value[2]) },
-      emphasis: { itemStyle: { shadowBlur: 12, shadowColor: 'rgba(34,211,238,.6)' } } }]
-  });
-
-  // tabela
-  const linhas = membros(ph, 'secao').map(s => {
-    const fa = g('fat', a, 'Total', { secao: s }), fb = b ? g('fat', b, 'Total', { secao: s }) : null;
-    return { 'Seção': curto(s), [`Fat. ${b || ''}`]: fb, [`Fat. ${a}`]: fa, 'Variação': varPct(fa, fb), 'Positivação': g('pos', a, 'Total', { secao: s }),
-      'Caixas': g('cx', a, 'Total', { secao: s }), 'Mix': g('mix', a, 'Total', { secao: s }), 'Part. %': fa && fat ? fa / fat : null };
-  });
-  tabela($('#tbPred'), linhas, {
-    fmt: { [`Fat. ${b || ''}`]: brl, [`Fat. ${a}`]: brl, 'Variação': v => `<span class="${v >= 0 ? 'pos' : 'neg'}">${pct(v)}</span>`, 'Positivação': nf, 'Caixas': v => nf(v, 1), 'Mix': nf, 'Part. %': v => nf(v * 100, 1) + '%' },
-    ordem: `Fat. ${a}`
-  });
-}
-
-/* =====================================================================
-   CAMIL
-   ===================================================================== */
-function renderCamil() {
-  const cm = R.camil;
-  if (!cm) { $('#kpiCamil').innerHTML = '<div class="card">Relatório da Camil não encontrado.</div>'; return; }
-  const a = cm.ano, ms = cm.meses;
-  const fat = val(cm, {}, a, 'Total', 'fat'), pos = val(cm, {}, a, 'Total', 'pos'), cx = val(cm, {}, a, 'Total', 'cx'), mix = val(cm, {}, a, 'Total', 'mix');
-  const deptos = membros(cm, 'depto');
-  const ultimo = ms[ms.length - 1], penult = ms[ms.length - 2];
-  const fU = val(cm, {}, a, ultimo, 'fat'), fP = penult ? val(cm, {}, a, penult, 'fat') : null;
-
-  renderKpis($('#kpiCamil'), [
-    { label: `Faturamento ${a}`, valor: brlC(fat), sub: mesesTxt(ms), cor: COR.cyan, spark: { id: 'spC1', cor: COR.cyan, data: ms.map(m => val(cm, {}, a, m, 'fat') || 0) } },
-    { label: `Faturamento ${MES_NOME[ultimo] || ''}`, valor: brlC(fU), delta: varPct(fU, fP), sub: penult ? `vs ${MES_NOME[penult]}` : '', cor: COR.blue },
-    { label: 'Positivação', valor: nf(pos), sub: 'clientes no período', cor: COR.violet, spark: { id: 'spC2', cor: COR.violet, data: ms.map(m => val(cm, {}, a, m, 'pos') || 0) } },
-    { label: 'Caixas vendidas', valor: nf(cx), sub: `${nf(cx / ms.length)} / mês`, cor: COR.amber },
-    { label: 'Mix de produtos', valor: nf(mix), sub: 'SKUs diferentes', cor: COR.pink },
-    { label: 'Ticket médio', valor: brl(fat && pos ? fat / pos : null), sub: 'por cliente positivado', cor: COR.green },
-  ]);
-
-  // sunburst
-  const sun = deptos.map((d, i) => ({
-    name: curto(d), itemStyle: { color: PALETA[i % PALETA.length] },
-    children: membros(cm, 'secao', { depto: d }).map(s => ({ name: curto(s), value: +somaPor(cm, 'rca', { depto: d, secao: s }, a, 'Total', 'fat').toFixed(2) })).filter(o => o.value > 0)
-  }));
-  chart('chCamilSun', {
-    tooltip: { formatter: p => `${p.name}<br><b>${brl(p.value)}</b>` },
-    series: [{ type: 'sunburst', data: sun, radius: ['14%', '95%'], sort: 'desc', itemStyle: { borderColor: '#0b1220', borderWidth: 2, borderRadius: 4 },
-      label: { color: '#fff', fontSize: 10, minAngle: 8 },
-      levels: [{}, { r0: '14%', r: '45%', label: { rotate: 'tangential', fontSize: 11, fontWeight: 600 } }, { r0: '45%', r: '95%', label: { align: 'right', fontSize: 9.5 }, itemStyle: { opacity: .8 } }] }]
-  });
-
-  // mensal por depto
-  chart('chCamilMensal', {
-    legend: legenda({ type: 'scroll' }), grid: { left: 10, right: 10, top: 40, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps => ps[0].axisValue + '<br>' + ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName === 'Positivação' ? nf(p.value) : brl(p.value)}</b>`).join('<br>') },
-    xAxis: eixo({ type: 'category', data: ms.map(m => `${MES_NOME[m]}/${a}`) }),
-    yAxis: [eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
-    series: [
-      ...deptos.map((d, i) => ({ name: curto(d), type: 'bar', stack: 'd', barWidth: '42%', data: ms.map(m => +somaPor(cm, 'rca', { depto: d }, a, m, 'fat').toFixed(2)),
-        itemStyle: { color: grad(PALETA[i % PALETA.length], alpha(PALETA[i % PALETA.length], .35)), borderRadius: i === deptos.length - 1 ? [5, 5, 0, 0] : 0 } })),
-      { name: 'Positivação', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 9, data: ms.map(m => val(cm, {}, a, m, 'pos')), lineStyle: { width: 3, color: COR.amber, shadowColor: COR.amber, shadowBlur: 10 }, itemStyle: { color: COR.amber } }
-    ]
-  });
-
-  // top seções
-  const secs = [];
-  deptos.forEach(d => membros(cm, 'secao', { depto: d }).forEach(s => secs.push({ n: curto(s), d: curto(d), v: somaPor(cm, 'rca', { depto: d, secao: s }, a, 'Total', 'fat') })));
-  secs.sort((x, y) => y.v - x.v);
-  const topS = secs.slice(0, 12).reverse();
-  const corDep = Object.fromEntries(deptos.map((d, i) => [curto(d), PALETA[i % PALETA.length]]));
-  chart('chCamilSecoes', {
-    grid: { left: 10, right: 70, top: 10, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps => `${ps[0].name}<br>${topS[ps[0].dataIndex].d}<br><b>${brl(ps[0].value)}</b>` },
-    xAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    yAxis: eixo({ type: 'category', data: topS.map(o => o.n), axisLabel: { color: '#9fb3c8', fontSize: 11 } }),
-    series: [{ type: 'bar', barWidth: 14, data: topS.map(o => ({ value: +o.v.toFixed(2), itemStyle: { color: grad(alpha(corDep[o.d], .3), corDep[o.d], true), borderRadius: [0, 5, 5, 0] } })),
-      label: { show: true, position: 'right', color: '#c7d3e4', fontSize: 10.5, formatter: p => brlC(p.value) } }]
-  });
-
-  // rca x depto
-  const rcas = membros(cm, 'rca').map(c => ({ c, t: val(cm, { rca: c }, a, 'Total', 'fat') || 0 })).sort((x, y) => x.t - y.t);
-  chart('chCamilRca', {
-    legend: legenda({ type: 'scroll' }), grid: { left: 10, right: 20, top: 36, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl },
-    xAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    yAxis: eixo({ type: 'category', data: rcas.map(o => nomeRca(o.c)) }),
-    series: deptos.map((d, i) => ({ name: curto(d), type: 'bar', stack: 'r', barWidth: 13, data: rcas.map(o => val(cm, { rca: o.c, depto: d }, a, 'Total', 'fat') || 0),
-      itemStyle: { color: PALETA[i % PALETA.length], borderRadius: i === deptos.length - 1 ? [0, 4, 4, 0] : 0 } }))
-  });
-}
-
-/* =====================================================================
-   VENDEDORES
-   ===================================================================== */
-let filtroMarca = 'todas', rcaSel = null;
-function dadosRca() {
-  const pr = R.predRca, cm = R.camil;
-  const usaP = filtroMarca !== 'Camil' && pr, usaC = filtroMarca !== 'Predilecta' && cm;
-  const rcas = uniq([...(usaP ? membros(pr, 'rca') : []), ...(usaC ? membros(cm, 'rca') : [])]);
-  return rcas.map(c => {
-    const fp = usaP ? val(pr, { rca: c }, pr.ano, 'Total', 'fat') || 0 : 0, fc = usaC ? val(cm, { rca: c }, cm.ano, 'Total', 'fat') || 0 : 0;
-    const pp = usaP ? val(pr, { rca: c }, pr.ano, 'Total', 'pos') || 0 : 0, pc = usaC ? val(cm, { rca: c }, cm.ano, 'Total', 'pos') || 0 : 0;
-    const xp = usaP ? val(pr, { rca: c }, pr.ano, 'Total', 'cx') || 0 : 0, xc = usaC ? val(cm, { rca: c }, cm.ano, 'Total', 'cx') || 0 : 0;
-    const mp = usaP ? val(pr, { rca: c }, pr.ano, 'Total', 'mix') || 0 : 0, mc = usaC ? val(cm, { rca: c }, cm.ano, 'Total', 'mix') || 0 : 0;
-    return { c, fp, fc, t: fp + fc, pp, pc, pos: Math.max(pp, pc), cx: xp + xc, mix: mp + mc, tk: (fp + fc) / Math.max(pp, pc, 1) };
-  }).sort((x, y) => y.t - x.t);
-}
-
-function renderVendedores() {
-  const lista = dadosRca();
-  const busca = ($('#buscaRca').value || '').toLowerCase();
-  const max = Math.max(...lista.map(o => o.t), 1);
-  const vis = lista.filter(o => nomeRca(o.c).toLowerCase().includes(busca));
-  const colP = filtroMarca !== 'Camil', colC = filtroMarca !== 'Predilecta';
-
-  $('#tbRca').innerHTML = `<table><thead><tr><th class="l">Vendedor</th>${colP ? '<th>Predilecta</th>' : ''}${colC ? '<th>Camil</th>' : ''}<th>Total</th><th class="l">Participação</th><th>Positiv.</th><th>Ticket</th></tr></thead><tbody>${
-    vis.map(o => { const r = lista.indexOf(o) + 1; return `<tr class="click ${o.c === rcaSel ? 'sel' : ''}" data-rca="${o.c}">
-      <td><span class="rank ${r <= 3 ? 'r' + r : ''}">${r}</span>${nomeRcaCod(o.c)}</td>
-      ${colP ? `<td>${brl(o.fp)}</td>` : ''}${colC ? `<td>${brl(o.fc)}</td>` : ''}<td><b>${brl(o.t)}</b></td>
-      <td class="bar-cell"><div class="b" style="width:${(o.t / max * 100 * .8).toFixed(1)}%"></div></td>
-      <td>${nf(o.pos)}</td><td>${brl(o.tk)}</td></tr>`; }).join('')
-  }</tbody></table>`;
-  $('#tbRca').querySelectorAll('tr[data-rca]').forEach(tr => tr.addEventListener('click', () => { selecionarRca(tr.dataset.rca); $('#rcaDetail').scrollIntoView({ behavior: 'smooth' }); }));
-
-  // Botões rápidos de seleção de vendedor (pills)
-  const pillsEl = $('#pillsRca');
-  if (pillsEl) {
-    pillsEl.innerHTML = lista.map((o, idx) => `<button class="rca-pill ${o.c === rcaSel ? 'on' : ''}" data-rca="${o.c}"><span>#${idx + 1} ${nomeRca(o.c)}</span><span class="cod">RCA ${o.c}</span></button>`).join('');
-    pillsEl.querySelectorAll('button[data-rca]').forEach(b => b.addEventListener('click', () => selecionarRca(b.dataset.rca)));
-  }
-
-  // scatter
-  const mxCx = Math.max(...lista.map(o => o.cx), 1);
-  chart('chRcaScatter', lista.length ? {
-    grid: { left: 10, right: 30, top: 20, bottom: 30, containLabel: true },
-    tooltip: { formatter: p => `<b>${nomeRca(p.data[3])}</b><br>Faturamento: ${brl(p.data[1])}<br>Positivação: ${nf(p.data[0])}<br>Caixas: ${nf(p.data[2], 1)}` },
-    xAxis: eixo({ type: 'value', name: 'Clientes positivados', nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: '#7f93ad' } }),
-    yAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    series: [{ type: 'scatter', data: lista.map(o => [o.pos, o.t, o.cx, o.c]), symbolSize: d => 12 + Math.sqrt(d[2] / mxCx) * 42,
-      itemStyle: { color: new echarts.graphic.RadialGradient(.4, .3, 1, [{ offset: 0, color: 'rgba(34,211,238,.95)' }, { offset: 1, color: 'rgba(167,139,250,.35)' }]), borderColor: 'rgba(34,211,238,.8)', borderWidth: 1, shadowBlur: 14, shadowColor: 'rgba(34,211,238,.4)' },
-      label: { show: true, formatter: p => p.data[3], color: '#fff', fontSize: 10, fontWeight: 600 },
-      emphasis: { focus: 'self', itemStyle: { shadowBlur: 25 } } }]
-  } : null);
-
-  // heatmap rca x mês (consolidado)
-  const pr = R.predRca, cm = R.camil;
-  const usaP = colP && pr, usaC = colC && cm;
-  const meses = ordMes(uniq([...(usaP ? pr.meses : []), ...(usaC ? cm.meses : [])]));
-  const ord = lista.slice(0, 25);
-  const hd = []; let mx = 0;
-  ord.forEach((o, yi) => meses.forEach((m, xi) => {
-    const v = (usaP ? val(pr, { rca: o.c }, pr.ano, m, 'fat') || 0 : 0) + (usaC ? val(cm, { rca: o.c }, cm.ano, m, 'fat') || 0 : 0);
-    if (v) { hd.push([xi, yi, +v.toFixed(2)]); mx = Math.max(mx, v); }
-  }));
-  chart('chRcaHeat', hd.length ? {
-    grid: { left: 10, right: 20, top: 10, bottom: 60, containLabel: true },
-    tooltip: { formatter: p => `${nomeRca(ord[p.value[1]].c)} · ${MES_NOME[meses[p.value[0]]]}<br><b>${brl(p.value[2])}</b>` },
-    xAxis: eixo({ type: 'category', data: meses.map(m => MES_NOME[m]) }),
-    yAxis: eixo({ type: 'category', data: ord.map(o => nomeRca(o.c)), inverse: true }),
-    visualMap: { min: 0, max: mx, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 260, textStyle: { color: '#8193ab' },
-      inRange: { color: ['#0b1a2e', '#0e4d6e', '#0891b2', '#22d3ee', '#a78bfa', '#f0abfc'] }, formatter: v => brlC(v) },
-    series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: '#0b1220', borderWidth: 2, borderRadius: 4 },
-      label: { show: true, color: '#e6eefb', fontSize: 10, formatter: p => nf(p.value[2] / 1000, 1) + 'k' } }]
-  } : null);
-
-  // seletor
-  const sel = $('#selRca');
-  const todos = dadosRca.call(null);
-  sel.innerHTML = todos.map((o, i) => `<option value="${o.c}">#${i + 1} · ${nomeRcaCod(o.c)} — ${brlC(o.t)}</option>`).join('');
-  if (!rcaSel || !todos.some(o => o.c === rcaSel)) rcaSel = todos[0]?.c || null;
-  if (rcaSel) { sel.value = rcaSel; renderDetalheRca(); }
-}
-
-function selecionarRca(c) {
-  rcaSel = c;
-  $('#selRca').value = c;
-  document.querySelectorAll('#tbRca tr[data-rca]').forEach(tr => tr.classList.toggle('sel', tr.dataset.rca === c));
-  document.querySelectorAll('#pillsRca button[data-rca]').forEach(b => b.classList.toggle('on', b.dataset.rca === c));
-  renderDetalheRca();
-}
-
-function renderDetalheRca() {
-  const c = rcaSel, pr = R.predRca, cm = R.camil;
-  if (!c) return;
-  const lista = dadosRca(), o = lista.find(x => x.c === c);
-  if (!o) return;
-  const pos = lista.indexOf(o) + 1;
-  $('#rcaNome').innerHTML = `${nomeRca(c)} <small>Código RCA ${c} · #${pos} de ${lista.length} no ranking</small>`;
-  const media = k => lista.reduce((s, x) => s + x[k], 0) / lista.length;
-
-  renderKpis($('#kpiRca'), [
-    { label: 'Faturamento total', valor: brlC(o.t), delta: varPct(o.t, media('t')), sub: 'vs média da equipe', cor: 'var(--grad)' },
-    { label: 'Predilecta', valor: brlC(o.fp), sub: `${nf(o.pp)} clientes`, cor: COR.green },
-    { label: 'Camil', valor: brlC(o.fc), sub: `${nf(o.pc)} clientes`, cor: COR.cyan },
-    { label: 'Caixas', valor: nf(o.cx, 1), delta: varPct(o.cx, media('cx')), sub: 'vs média', cor: COR.amber },
-    { label: 'Ticket médio', valor: brl(o.tk), delta: varPct(o.tk, media('tk')), sub: 'vs média', cor: COR.pink },
-  ]);
-
-  const usaP = filtroMarca !== 'Camil' && pr, usaC = filtroMarca !== 'Predilecta' && cm;
-  const meses = ordMes(uniq([...(usaP ? pr.meses : []), ...(usaC ? cm.meses : [])]));
-  chart('chRcaMensal', {
-    legend: legenda(), grid: { left: 10, right: 10, top: 36, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl },
-    xAxis: eixo({ type: 'category', data: meses.map(m => MES_NOME[m]) }), yAxis: eixo({ type: 'value', axisLabel: { color: '#7f93ad', formatter: brlC } }),
-    series: [
-      ...(usaP ? [{ name: 'Predilecta', type: 'bar', stack: 'm', barWidth: '45%', data: meses.map(m => val(pr, { rca: c }, pr.ano, m, 'fat')), itemStyle: { color: grad('#34d399', 'rgba(52,211,153,.3)') } }] : []),
-      ...(usaC ? [{ name: 'Camil', type: 'bar', stack: 'm', data: meses.map(m => val(cm, { rca: c }, cm.ano, m, 'fat')), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.3)'), borderRadius: [5, 5, 0, 0] } }] : [])
-    ]
-  });
-
-  const secs = [];
-  if (usaP) membros(pr, 'secao', { rca: c }).forEach(s => secs.push({ name: curto(s), value: val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'fat') || 0 }));
-  if (usaC) membros(cm, 'secao', { rca: c }).forEach(s => {
-    const d = membros(cm, 'depto', { rca: c, secao: s })[0];
-    secs.push({ name: curto(s), value: val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'fat') || 0 });
-  });
-  secs.sort((x, y) => y.value - x.value);
-  const topS = secs.slice(0, 9); const resto = secs.slice(9).reduce((s, x) => s + x.value, 0);
-  if (resto > 0) topS.push({ name: 'Outras', value: resto });
-  chart('chRcaSecoes', topS.length ? {
-    tooltip: { trigger: 'item', formatter: p => `${p.marker}${p.name}<br><b>${brl(p.value)}</b> (${nf(p.percent, 1)}%)` },
-    series: [{ type: 'pie', radius: ['22%', '62%'], roseType: 'radius', itemStyle: { borderRadius: 6, borderColor: '#0b1220', borderWidth: 2 },
-      label: { color: '#c7d3e4', fontSize: 10, width: 95, overflow: 'break' }, labelLine: { length: 6, length2: 8, lineStyle: { color: 'rgba(120,190,255,.3)' } }, data: topS.map(x => ({ ...x, value: +x.value.toFixed(2) })) }]
-  } : null);
-
-  const ind = [['Faturamento', 't'], ['Positivação', 'pos'], ['Caixas', 'cx'], ['Mix', 'mix'], ['Ticket', 'tk']];
-  const maxes = ind.map(([, k]) => Math.max(...lista.map(x => x[k]), 1));
-  chart('chRcaRadar', {
-    legend: legenda({ top: 'bottom' }),
-    tooltip: {},
-    radar: { indicator: ind.map(([n], i) => ({ name: n, max: 100 })), radius: '52%', center: ['50%', '46%'], axisName: { color: '#8193ab', fontSize: 10.5 },
-      splitLine: { lineStyle: { color: 'rgba(120,190,255,.12)' } }, splitArea: { areaStyle: { color: ['rgba(34,211,238,.02)', 'rgba(34,211,238,.05)'] } }, axisLine: { lineStyle: { color: 'rgba(120,190,255,.12)' } } },
-    series: [{ type: 'radar', symbolSize: 5, data: [
-      { name: 'Média', value: ind.map(([, k], i) => +(media(k) / maxes[i] * 100).toFixed(1)), lineStyle: { color: COR.violet, type: 'dashed' }, itemStyle: { color: COR.violet }, areaStyle: { color: 'rgba(167,139,250,.12)' } },
-      { name: 'Vendedor', value: ind.map(([, k], i) => +(o[k] / maxes[i] * 100).toFixed(1)), lineStyle: { color: COR.cyan, width: 2.5 }, itemStyle: { color: COR.cyan }, areaStyle: { color: 'rgba(34,211,238,.28)' } }
-    ] }]
-  });
-
-  // Tabela detalhada de todas as seções/departamentos vendidos pelo RCA selecionado
-  const rowsSec = [];
-  if (usaP) {
-    membros(pr, 'secao', { rca: c }).forEach(s => {
-      const f = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'fat') || 0;
-      if (!f) return;
-      const obj = { 'Marca': 'Predilecta', 'Departamento': 'PREDILECTA', 'Seção': curto(s) };
-      meses.forEach(m => { obj[MES_NOME[m]] = val(pr, { rca: c, secao: s }, pr.ano, m, 'fat'); });
-      obj['Total'] = f;
-      obj['Part. %'] = o.t ? f / o.t : 0;
-      obj['Positivação'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'pos');
-      obj['Caixas'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'cx');
-      obj['Mix'] = val(pr, { rca: c, secao: s }, pr.ano, 'Total', 'mix');
-      rowsSec.push(obj);
-    });
-  }
-  if (usaC) {
-    membros(cm, 'depto', { rca: c }).forEach(d => {
-      membros(cm, 'secao', { rca: c, depto: d }).forEach(s => {
-        const f = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'fat') || 0;
-        if (!f) return;
-        const obj = { 'Marca': 'Camil', 'Departamento': curto(d), 'Seção': curto(s) };
-        meses.forEach(m => { obj[MES_NOME[m]] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, m, 'fat'); });
-        obj['Total'] = f;
-        obj['Part. %'] = o.t ? f / o.t : 0;
-        obj['Positivação'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'pos');
-        obj['Caixas'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'cx');
-        obj['Mix'] = val(cm, { rca: c, depto: d, secao: s }, cm.ano, 'Total', 'mix');
-        rowsSec.push(obj);
-      });
-    });
-  }
-  const fmtSec = { 'Total': brl, 'Part. %': v => nf(v * 100, 1) + '%', 'Positivação': nf, 'Caixas': v => nf(v, 1), 'Mix': nf };
-  meses.forEach(m => { fmtSec[MES_NOME[m]] = brl; });
-  tabela($('#tbRcaSecoes'), rowsSec, { fmt: fmtSec, ordem: 'Total', esquerda: ['Marca', 'Departamento', 'Seção'] });
-}
-
-/* =====================================================================
-   FONTES
-   ===================================================================== */
-function renderFontes() {
-  $('#tagOrigem').textContent = D.origem || '';
-  tabela($('#tbFontes'), D.relatorios.map(r => ({
-    'Arquivo': r.arquivo, 'Marca': r.marca, 'Dimensões': r.dimLabels.join(' › '), 'Anos': r.anos.join(', '),
-    'Meses': mesesTxt(r.meses), 'Linhas': r.linhas.length, 'Modificado em': r.modificado
-  })), { fmt: { 'Linhas': nf }, esquerda: ['Arquivo', 'Marca', 'Dimensões', 'Anos', 'Meses', 'Modificado em'] });
-}
-
-/* ---------------- tabela ordenável ---------------- */
-function tabela(el, linhas, { fmt = {}, ordem = null, esquerda = [] } = {}) {
-  if (!linhas.length) { el.innerHTML = '<div class="empty">Sem dados</div>'; return; }
-  const cols = Object.keys(linhas[0]);
-  let sortCol = ordem, asc = false;
+/* ---------------- Tabela ordenável ---------------- */
+function tabela(el, linhas, { fmt = {}, ordem = null, ascInicial = false, esquerda = [], wrap = [], onClick = null, rowAttr = null } = {}) {
+  if (!el) return;
+  if (!linhas || !linhas.length) { el.innerHTML = '<div class="empty">Sem registros para os filtros selecionados</div>'; return; }
+  const cols = Object.keys(linhas[0]).filter(c => !c.startsWith('_'));
+  let sortCol = ordem, asc = ascInicial;
   const draw = () => {
     const rows = linhas.slice();
-    if (sortCol) rows.sort((a, b) => { const x = a[sortCol], y = b[sortCol]; const r = typeof x === 'number' || typeof y === 'number' ? (x ?? -Infinity) - (y ?? -Infinity) : String(x).localeCompare(String(y), 'pt-BR'); return asc ? r : -r; });
-    el.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-c="${c}" class="${esquerda.includes(c) || c === cols[0] ? 'l' : ''} ${c === sortCol ? 'sorted' + (asc ? ' asc' : '') : ''}">${c}</th>`).join('')}</tr></thead><tbody>${
-      rows.map(r => `<tr>${cols.map(c => `<td class="${esquerda.includes(c) ? 'l' : ''}">${fmt[c] ? (r[c] == null ? '—' : fmt[c](r[c])) : (r[c] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-    el.querySelectorAll('th').forEach(th => th.addEventListener('click', () => { const c = th.dataset.c; asc = sortCol === c ? !asc : false; sortCol = c; draw(); }));
+    if (sortCol) {
+      rows.sort((a, b) => {
+        const x = a[sortCol], y = b[sortCol];
+        const nx = typeof x === 'number', ny = typeof y === 'number';
+        const r = (nx || ny) ? ((x ?? -Infinity) - (y ?? -Infinity)) : String(x ?? '').localeCompare(String(y ?? ''), 'pt-BR');
+        return asc ? r : -r;
+      });
+    }
+    el.innerHTML = `<table><thead><tr>${cols.map(c =>
+      `<th data-c="${esc(c)}" class="${esquerda.includes(c) || c === cols[0] ? 'l' : ''} ${c === sortCol ? 'sorted' + (asc ? ' asc' : '') : ''}">${esc(c)}</th>`
+    ).join('')}</tr></thead><tbody>${rows.map((r, idx) => {
+      const attrs = rowAttr ? rowAttr(r, idx) : '';
+      return `<tr class="${onClick ? 'click' : ''} ${r._sel ? 'sel' : ''}" ${attrs}>${cols.map(c => {
+        const cls = [esquerda.includes(c) ? 'l' : '', wrap.includes(c) ? 'wrap' : ''].filter(Boolean).join(' ');
+        const valHtml = fmt[c] ? (r[c] == null ? '—' : fmt[c](r[c], r)) : esc(r[c] ?? '—');
+        return `<td class="${cls}">${valHtml}</td>`;
+      }).join('')}</tr>`;
+    }).join('')}</tbody></table>`;
+    el.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
+      const c = th.dataset.c;
+      asc = sortCol === c ? !asc : false;
+      sortCol = c;
+      draw();
+    }));
+    if (onClick) {
+      el.querySelectorAll('tbody tr').forEach((tr, i) => tr.addEventListener('click', () => onClick(rows[i], tr)));
+    }
   };
   draw();
 }
 
-/* ---------------- navegação ---------------- */
-const PAGINAS = {
-  geral: ['Visão Geral', 'Resumo consolidado de vendas por marca e equipe', renderGeral],
-  predilecta: ['Predilecta', 'Desempenho por seção e comparativo ano a ano', renderPredilecta],
-  camil: ['Camil', 'Departamentos, seções e vendedores', renderCamil],
-  vendedores: ['Vendedores (RCA)', 'Ranking, eficiência e perfil individual da equipe', renderVendedores],
-  fontes: ['Fontes de Dados', 'Planilhas do WinThor que alimentam o dashboard', renderFontes],
-};
-const renderizadas = new Set();
-function irPara(p) {
-  if (!PAGINAS[p]) p = 'geral';
-  document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.page === p));
-  document.querySelectorAll('.page').forEach(s => s.classList.toggle('active', s.id === 'pg-' + p));
-  $('#pageTitle').textContent = PAGINAS[p][0];
-  $('#pageSub').textContent = PAGINAS[p][1];
-  if (!renderizadas.has(p)) { PAGINAS[p][2](); renderizadas.add(p); }
-  requestAnimationFrame(() => Object.values(charts).forEach(c => c.resize()));
-}
-window.addEventListener('hashchange', () => irPara(location.hash.slice(1)));
+/* ---------------- agregadores do período ---------------- */
+function agregaPeriodo(per) {
+  if (!per) return null;
+  const rows = (per.rcaDep || []).filter(r => rcaPermitido(r.rca) && depPermitido(r.dep));
+  let fat = 0, bon = 0, ped = 0, dev = 0, pesoFat = 0, qtdFat = 0;
+  const porDep = {};
+  const porRca = {};
 
-/* ---------------- eventos ---------------- */
-document.querySelectorAll('#segMarca button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('#segMarca button').forEach(x => x.classList.toggle('on', x === b));
-  filtroMarca = b.dataset.v; renderVendedores();
-}));
-$('#buscaRca').addEventListener('input', renderVendedores);
-$('#selRca').addEventListener('change', e => selecionarRca(e.target.value));
+  // Garantir todas as indústrias da meta presentes mesmo com 0
+  IND_LISTA.forEach(ind => {
+    porDep[ind.cod] = { cod: ind.cod, nome: ind.nome, naMeta: true, meta: ind.metaTotal || 0, metaPosDia: ind.metaPosDiaria || 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
+  });
+  VEND_LISTA.forEach(v => {
+    if (!rcaPermitido(v.cod)) return;
+    porRca[v.cod] = { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, meta: v.metaTotal || 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
+  });
 
-function toast(msg, ms = 4000) { const t = $('#toast'); t.innerHTML = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
-$('#btnAtualizar').addEventListener('click', async () => {
-  const b = $('#btnAtualizar');
-  if (location.protocol === 'file:') { toast('Para atualizar pelo botão, abra o dashboard pelo <b>iniciar-dashboard.bat</b> (servidor local).'); return; }
-  const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  b.classList.add('loading'); b.disabled = true;
-  if (isLocal) {
-    try {
-      const r = await fetch('/api/atualizar', { method: 'POST' });
-      const j = await r.json();
-      if (j.ok) { toast('✔ Planilhas lidas e nuvem atualizada! Recarregando...'); setTimeout(() => location.reload(), 900); }
-      else toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + (j.log || '') + '</pre>', 9000);
-    } catch (e) {
-      toast('Servidor local desligado. Abra o <b>iniciar-dashboard.bat</b> para ler novas planilhas.');
-    } finally { b.classList.remove('loading'); b.disabled = false; }
-  } else {
-    try {
-      const r = await fetch(`data/dados.js?t=${Date.now()}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error('Falha ao buscar dados');
-      const txt = await r.text();
-      const m = txt.match(/"geradoEm"\s*:\s*"([^"]+)"/);
-      const novoGerado = m ? m[1] : null;
-      if (novoGerado && novoGerado !== D.geradoEm) {
-        toast('✔ Novos dados encontrados na nuvem! Recarregando...');
-      } else {
-        toast('✔ Dados sincronizados com a nuvem! Recarregando...');
-      }
-      setTimeout(() => {
-        const url = new URL(location.href);
-        url.searchParams.set('v', Date.now());
-        location.replace(url.toString());
-      }, 800);
-    } catch (e) {
-      toast('Não foi possível verificar atualizações na nuvem agora.');
-      b.classList.remove('loading'); b.disabled = false;
+  rows.forEach(r => {
+    fat += r.fat; bon += r.bon; ped += r.ped; dev += r.dev; pesoFat += r.pesoFat; qtdFat += r.qtdFat;
+    if (!porDep[r.dep]) {
+      porDep[r.dep] = { cod: r.dep, nome: nomeDep(r.dep), naMeta: depNaMeta(r.dep), meta: 0, metaPosDia: 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
     }
+    const d = porDep[r.dep];
+    d.fat += r.fat; d.bon += r.bon; d.ped += r.ped; d.dev += r.dev; d.pesoFat += r.pesoFat; d.qtdFat += r.qtdFat;
+
+    if (porRca[r.rca]) {
+      const rv = porRca[r.rca];
+      rv.fat += r.fat; rv.bon += r.bon; rv.ped += r.ped; rv.dev += r.dev; rv.pesoFat += r.pesoFat; rv.qtdFat += r.qtdFat;
+    }
+  });
+
+  // Anexar positivação e mix exatos por dep e por RCA
+  const depSets = state.comSupRca ? (per.depSetsCom || {}) : (per.depSetsSem || {});
+  Object.values(porDep).forEach(d => {
+    const ds = depSets[d.cod] || {};
+    d.posFat = ds.posFat || 0;
+    d.posPed = ds.posPed || 0;
+    d.mixFat = ds.mixFat || 0;
+    d.diasFat = ds.diasFat || 0;
+    d.mediaPosDia = ds.mediaPosFatDia || 0;
+    d.pctMeta = d.meta > 0 ? d.fat / d.meta : null;
+  });
+
+  const rcaSets = state.escopo === 'meta' ? (per.rcaSetsMeta || {}) : (per.rcaSetsAll || {});
+  const statusList = (D.statusPedidos || []).filter(s => rcaPermitido(s.rca) && (state.escopo === 'todos' || s.temMetaDep));
+  const abertoPorRca = {};
+  statusList.forEach(s => { abertoPorRca[s.rca] = (abertoPorRca[s.rca] || 0) + (s.valor || 0); });
+
+  Object.values(porRca).forEach(rv => {
+    const rs = rcaSets[rv.cod] || {};
+    rv.posFat = rs.posFat || 0;
+    rv.posPed = rs.posPed || 0;
+    rv.mixFat = rs.mixFat || 0;
+    rv.diasFat = rs.diasFat || 0;
+    rv.mediaPosDia = rs.mediaPosFatDia || 0;
+    rv.ticket = rv.posFat > 0 ? rv.fat / rv.posFat : 0;
+    rv.aberto = abertoPorRca[rv.cod] || 0;
+    rv.pctMeta = rv.meta > 0 ? rv.fat / rv.meta : null;
+  });
+
+  const gSet = (per.globalSets && per.globalSets[globalSetKey()]) || {};
+  const metaTotal = SUP.metaTotal || IND_LISTA.reduce((s, i) => s + (i.metaTotal || 0), 0);
+
+  return {
+    fat, bon, ped, dev, liq: fat - dev, pesoFat, qtdFat, metaTotal,
+    pctMeta: metaTotal > 0 ? fat / metaTotal : null,
+    pctPedMeta: metaTotal > 0 ? ped / metaTotal : null,
+    gSet, porDep, porRca, statusList
+  };
+}
+
+/* =====================================================================
+   1. VISÃO GERAL
+   ===================================================================== */
+function renderGeral() {
+  const per = getPer();
+  if (!per) { $('#kpiGeral').innerHTML = '<div class="card">Nenhum período carregado.</div>'; return; }
+  const agg = agregaPeriodo(per);
+  const perAnt = getPerAnt();
+  const aggAnt = perAnt ? agregaPeriodo(perAnt) : null;
+
+  const statusTot = agg.statusList.reduce((s, x) => s + x.valor, 0);
+  const bloqList = agg.statusList.filter(x => x.situacao === 'BLOQUEADO');
+  const bloqVal = bloqList.reduce((s, x) => s + x.valor, 0);
+  const saldoMeta = agg.fat - agg.metaTotal;
+  const taxaDev = agg.fat > 0 ? agg.dev / agg.fat : 0;
+
+  renderKpis($('#kpiGeral'), [
+    {
+      label: `Faturamento ${state.escopo === 'meta' ? '(11 Indústrias)' : '(Todos Deptos)'}`,
+      valor: brlC(agg.fat),
+      badge: { txt: pct(agg.pctMeta), cls: clsMeta(agg.pctMeta) },
+      sub: `Meta ${brlC(agg.metaTotal)} · ${saldoMeta >= 0 ? 'Superávit +' + brlC(saldoMeta) : 'Falta ' + brlC(Math.abs(saldoMeta))}` + (aggAnt ? ` · YoY ${pct(varPct(agg.fat, aggAnt.fat), true)}` : ''),
+      prog: agg.pctMeta, cor: COR.cyan
+    },
+    {
+      label: 'Pedidos de Venda',
+      valor: brlC(agg.ped),
+      badge: { txt: pct(agg.pctPedMeta) + ' meta', cls: clsMeta(agg.pctPedMeta) },
+      sub: `${nf(agg.gSet.pedidos)} pedidos · ${agg.ped > 0 ? nf(agg.fat / agg.ped * 100, 1) + '% faturado' : ''}`,
+      prog: agg.pctPedMeta, cor: COR.violet
+    },
+    {
+      label: 'Faturamento Líquido',
+      valor: brlC(agg.liq),
+      badge: { txt: `Dev. ${nf(taxaDev * 100, 2)}%`, cls: taxaDev <= 0.015 ? 'up' : 'down' },
+      sub: `Devoluções: ${brlC(agg.dev)} (${nf((per.devolucoes || []).filter(d => rcaPermitido(d.rca) && (state.escopo === 'todos' || d.naMeta)).length)} itens)`,
+      cor: COR.green
+    },
+    {
+      label: 'Carteira em Aberto',
+      valor: brlC(statusTot),
+      badge: { txt: `${bloqList.length} bloq.`, cls: bloqList.length ? 'down' : 'up' },
+      sub: `${nf(agg.statusList.length)} pedidos · Bloqueados: ${brlC(bloqVal)}`,
+      cor: COR.amber
+    },
+    {
+      label: 'Positivação da Equipe',
+      valor: `${nf(agg.gSet.posFat)} clientes`,
+      badge: { txt: `${nf(agg.gSet.mediaPosFatDia, 1)}/dia`, cls: 'info' },
+      sub: `Em pedidos: ${nf(agg.gSet.posPed)} clientes · ${nf(agg.gSet.diasFat)} dias c/ fat.`,
+      cor: COR.blue
+    },
+    {
+      label: 'Mix, Bonificação & Peso',
+      valor: `${nf(agg.gSet.mixFat)} SKUs`,
+      badge: { txt: `${nf(agg.pesoFat / 1000, 1)} ton`, cls: 'info' },
+      sub: `Bonificado: ${brlC(agg.bon)} · ${nf(agg.qtdFat)} itens`,
+      cor: COR.pink
+    }
+  ]);
+
+  // Gauge Meta Supervisor
+  $('#tagMetaSup').textContent = `${SUP.nome} · Cód. ${SUP.cod}`;
+  const pctVal = agg.pctMeta != null ? +(agg.pctMeta * 100).toFixed(1) : 0;
+  chart('chGeralGauge', {
+    series: [{
+      type: 'gauge', startAngle: 215, endAngle: -35, min: 0, max: 120, splitNumber: 6, radius: '92%', center: ['50%', '57%'],
+      progress: { show: true, width: 17, roundCap: true, itemStyle: { color: grad('#22d3ee', corMeta(agg.pctMeta), true), shadowColor: alpha(corMeta(agg.pctMeta), .55), shadowBlur: 16 } },
+      axisLine: { roundCap: true, lineStyle: { width: 17, color: [[1, 'rgba(120,190,255,.09)']] } },
+      pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false },
+      axisLabel: { color: '#7b8fa8', distance: -34, fontSize: 10, formatter: v => (v === 0 || v === 60 || v === 100 || v === 120) ? v + '%' : '' },
+      title: { offsetCenter: [0, '38%'], color: '#9fb3c8', fontSize: 12 },
+      detail: {
+        valueAnimation: true, offsetCenter: [0, '-2%'], fontSize: 36, fontWeight: 700, color: '#e6eefb',
+        formatter: () => nf(pctVal, 1) + '%'
+      },
+      data: [{ value: Math.min(120, pctVal), name: `${brlC(agg.fat)} / ${brlC(agg.metaTotal)}` }]
+    }]
+  });
+
+  // Realizado x Meta por Indústria
+  const depsOrd = Object.values(agg.porDep)
+    .filter(d => d.naMeta || d.fat > 0)
+    .sort((a, b) => (b.meta || b.fat) - (a.meta || a.fat))
+    .slice(0, 14)
+    .reverse();
+  $('#tagGeralInd').textContent = state.escopo === 'meta' ? '11 Indústrias da Meta' : 'Top 14 Departamentos';
+  chart('chGeralInd', {
+    legend: legenda(), grid: { left: 10, right: 115, top: 34, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => {
+        const d = depsOrd[ps[0].dataIndex];
+        return `<b>${d.cod} - ${d.nome}</b><br>` +
+          `Faturado: <b>${brl(d.fat)}</b>` + (d.meta ? ` (${nf(d.pctMeta * 100, 1)}% da meta)` : ' (fora da meta)') + `<br>` +
+          (d.meta ? `Meta: <b>${brl(d.meta)}</b><br>` : '') +
+          `Pedidos: <b>${brl(d.ped)}</b> · Positivação: <b>${nf(d.posFat)}</b> cli`;
+      }
+    },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: depsOrd.map(d => d.nome), axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
+    series: [
+      {
+        name: 'Meta', type: 'bar', barGap: '-100%', barWidth: 16, z: 1,
+        data: depsOrd.map(d => d.meta || 0),
+        itemStyle: { color: 'rgba(148,163,184,.22)', borderColor: 'rgba(148,163,184,.5)', borderWidth: 1, borderRadius: [0, 5, 5, 0] }
+      },
+      {
+        name: 'Faturado', type: 'bar', barWidth: 12, z: 2,
+        data: depsOrd.map(d => ({
+          value: +d.fat.toFixed(2),
+          itemStyle: { color: grad(alpha(corMeta(d.pctMeta), .45), corMeta(d.pctMeta), true), borderRadius: [0, 4, 4, 0] }
+        })),
+        label: {
+          show: true, position: 'right', color: '#e2e8f0', fontSize: 10.5, distance: 6,
+          formatter: p => {
+            const d = depsOrd[p.dataIndex];
+            return d.meta > 0 ? `${brlC(d.fat)} (${nf(d.pctMeta * 100, 0)}%)` : brlC(d.fat);
+          }
+        }
+      }
+    ]
+  });
+
+  // Evolução Diária
+  const dayMap = {};
+  (per.diarioRca || []).filter(r => rcaPermitido(r.rca)).forEach(r => {
+    if (!dayMap[r.data]) dayMap[r.data] = { data: r.data, fat: 0, ped: 0, pos: 0 };
+    dayMap[r.data].fat += r.fatM + (state.escopo === 'todos' ? r.fatO : 0);
+    dayMap[r.data].ped += r.pedM + (state.escopo === 'todos' ? r.pedO : 0);
+    dayMap[r.data].pos += state.escopo === 'meta' ? r.posFatM : r.posFatA;
+  });
+  const dias = Object.values(dayMap).sort((a, b) => a.data.localeCompare(b.data));
+  chart('chGeralDiario', dias.length ? {
+    legend: legenda(), grid: { left: 10, right: 10, top: 38, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => `<b>${fmtDataFull(dias[ps[0].dataIndex].data)}</b><br>` +
+        ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.includes('Posit') ? nf(p.value) : brl(p.value)}</b>`).join('<br>')
+    },
+    xAxis: eixo({ type: 'category', data: dias.map(d => fmtData(d.data)) }),
+    yAxis: [eixo({ type: 'value', axisLabel: { formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
+    series: [
+      { name: 'Faturado', type: 'bar', data: dias.map(d => +d.fat.toFixed(2)), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [4, 4, 0, 0] } },
+      { name: 'Pedidos', type: 'bar', data: dias.map(d => +d.ped.toFixed(2)), itemStyle: { color: 'rgba(167,139,250,.38)', borderRadius: [4, 4, 0, 0] } },
+      { name: 'Positivação (soma RCAs)', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, data: dias.map(d => d.pos), lineStyle: { width: 2.5, color: COR.amber }, itemStyle: { color: COR.amber } }
+    ]
+  } : null);
+
+  // Ranking % Meta por Vendedor (apenas vendedores com meta)
+  const rcasMeta = Object.values(agg.porRca)
+    .filter(r => r.meta > 0)
+    .sort((a, b) => (a.pctMeta || 0) - (b.pctMeta || 0));
+  chart('chGeralRcaPct', rcasMeta.length ? {
+    grid: { left: 10, right: 56, top: 14, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => {
+        const r = rcasMeta[ps[0].dataIndex];
+        return `<b>${r.nome} (RCA ${r.cod})</b><br>Faturado: <b>${brl(r.fat)}</b><br>Meta: <b>${brl(r.meta)}</b><br>Atingimento: <b>${nf(r.pctMeta * 100, 1)}%</b>`;
+      }
+    },
+    xAxis: eixo({ type: 'value', max: v => Math.max(115, Math.ceil(v.max / 10) * 10), axisLabel: { formatter: v => v + '%' } }),
+    yAxis: eixo({ type: 'category', data: rcasMeta.map(r => r.nome), axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
+    series: [{
+      type: 'bar', barWidth: 14,
+      data: rcasMeta.map(r => ({
+        value: +(r.pctMeta * 100).toFixed(1),
+        itemStyle: { color: grad(alpha(corMeta(r.pctMeta), .35), corMeta(r.pctMeta), true), borderRadius: [0, 5, 5, 0] }
+      })),
+      label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.8, formatter: p => nf(p.value, 1) + '%' },
+      markLine: { silent: true, symbol: 'none', lineStyle: { color: '#fbbf24', type: 'dashed', width: 1.5 }, label: { formatter: '100%', color: '#fbbf24', fontSize: 10 }, data: [{ xAxis: 100 }] }
+    }]
+  } : null);
+
+  // Tabela consolidada por indústria/departamento
+  const tbRows = Object.values(agg.porDep)
+    .filter(d => d.naMeta || d.fat > 0 || d.ped > 0)
+    .map(d => ({
+      _cod: d.cod,
+      'Indústria / Depto': `${d.cod} · ${d.nome}` + (d.naMeta ? '' : ' (Extra)'),
+      'Meta': d.meta || null,
+      'Faturado': d.fat,
+      '% Meta': d.pctMeta,
+      'Saldo': d.meta > 0 ? d.fat - d.meta : null,
+      'Pedidos': d.ped,
+      'Devolução': d.dev,
+      'Positiv. Mês': d.posFat,
+      'Pos./Dia': d.mediaPosDia,
+      'Meta Pos./Dia': d.metaPosDia || null,
+      'Mix SKUs': d.mixFat
+    }));
+  tabela($('#tbGeralInd'), tbRows, {
+    ordem: 'Faturado',
+    esquerda: ['Indústria / Depto'],
+    fmt: {
+      'Meta': brl, 'Faturado': v => `<b>${brl(v)}</b>`,
+      '% Meta': v => progHTML(v),
+      'Saldo': v => `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${brl(v)}</span>`,
+      'Pedidos': brl, 'Devolução': v => v > 0 ? `<span class="neg">${brl(v)}</span>` : '—',
+      'Positiv. Mês': nf,
+      'Pos./Dia': (v, r) => {
+        const m = r['Meta Pos./Dia'];
+        if (!m) return nf(v, 1);
+        return `<span class="${v >= m ? 'pos' : 'warn-txt'}">${nf(v, 1)}</span>`;
+      },
+      'Meta Pos./Dia': v => nf(v, 0) + '/dia',
+      'Mix SKUs': nf
+    },
+    onClick: r => {
+      state.indSel = r._cod;
+      location.hash = 'industrias';
+      irPara('industrias');
+    }
+  });
+}
+
+/* =====================================================================
+   2. METAS & INDÚSTRIAS
+   ===================================================================== */
+function renderIndustrias() {
+  const per = getPer();
+  if (!per) return;
+  const agg = agregaPeriodo(per);
+
+  // Lista de departamentos disponíveis
+  const deps = Object.values(agg.porDep)
+    .filter(d => d.naMeta || (state.escopo === 'todos' && (d.fat > 0 || d.ped > 0)))
+    .sort((a, b) => (b.naMeta - a.naMeta) || (b.meta - a.meta) || (b.fat - a.fat));
+
+  if (!state.indSel || !deps.some(d => d.cod === state.indSel)) {
+    state.indSel = deps[0]?.cod || null;
   }
-});
 
-setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }, 1000);
-if (D.geradoEm) { const [d, h] = D.geradoEm.split(' '); $('#geradoEm').textContent = d.split('-').reverse().join('/') + ' às ' + h.slice(0, 5); }
+  // Dropdown + Pills
+  const sel = $('#selInd');
+  sel.innerHTML = deps.map(d =>
+    `<option value="${d.cod}">${d.cod} · ${d.nome} — ${brlC(d.fat)}${d.pctMeta != null ? ` (${nf(d.pctMeta * 100, 1)}%)` : ''}</option>`
+  ).join('');
+  if (state.indSel) sel.value = state.indSel;
 
-// Verifica link público da internet (GitHub Pages 24h)
-const LINK_NUVEM = 'https://ArgonBlank.github.io/argon-dashboard/';
-{
-  const btn = $('#btnShare');
-  if (btn) {
-    btn.style.display = 'inline-flex';
-    btn.dataset.url = LINK_NUVEM;
-    $('#txtOnline').textContent = 'Online 24h · Copiar link do supervisor';
-    btn.addEventListener('click', () => {
-      navigator.clipboard.writeText(btn.dataset.url);
-      toast(`✔ Link fixo 24h copiado:<br><b>${btn.dataset.url}</b>`, 6000);
+  $('#pillsInd').innerHTML = deps.map(d => {
+    const pTxt = d.pctMeta != null
+      ? `<span class="pct-pill" style="background:${alpha(corMeta(d.pctMeta), .18)};color:${corMeta(d.pctMeta)}">${nf(d.pctMeta * 100, 0)}%</span>`
+      : `<span class="cod">Extra</span>`;
+    return `<button class="rca-pill ${d.cod === state.indSel ? 'on' : ''}" data-dep="${d.cod}"><span>${esc(d.nome)}</span>${pTxt}</button>`;
+  }).join('');
+  $$('#pillsInd button[data-dep]').forEach(b => b.addEventListener('click', () => {
+    state.indSel = b.dataset.dep;
+    renderIndustrias();
+  }));
+
+  renderDetalheIndustria(per, agg);
+  renderHeatmapRcaInd(per);
+}
+
+function renderDetalheIndustria(per, agg) {
+  const cod = state.indSel;
+  const d = agg.porDep[cod];
+  if (!d) return;
+  const indMeta = IND_MAP[cod];
+  const depMeta = DEP_MAP[cod] || {};
+
+  $('#indNome').innerHTML = `${esc(d.nome)} <small>Dep. ${cod} · ${nf(depMeta.totalSecoes || 0)} seções · ${nf(depMeta.produtosComEstoque || 0)} produtos c/ estoque (${nf(depMeta.totalProdutos || 0)} cadastrados)</small>`;
+  $('#indSubTag').textContent = d.naMeta ? `Meta Supervisor: ${brl(d.meta)} · Positivação Diária: ${d.metaPosDia}/dia` : 'Departamento extra (fora da planilha de metas)';
+
+  const saldo = d.meta > 0 ? d.fat - d.meta : null;
+  const taxaDev = d.fat > 0 ? d.dev / d.fat : 0;
+
+  renderKpis($('#kpiInd'), [
+    {
+      label: 'Faturamento', valor: brlC(d.fat),
+      badge: d.pctMeta != null ? { txt: pct(d.pctMeta), cls: clsMeta(d.pctMeta) } : { txt: 'Sem meta', cls: 'info' },
+      sub: d.meta > 0 ? `Meta: ${brlC(d.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Departamento fora da meta',
+      prog: d.pctMeta, cor: COR.cyan
+    },
+    {
+      label: 'Pedidos de Venda', valor: brlC(d.ped),
+      badge: d.meta > 0 ? { txt: pct(d.ped / d.meta), cls: clsMeta(d.ped / d.meta) } : null,
+      sub: d.ped > 0 ? `${nf(d.fat / d.ped * 100, 1)}% já faturado` : 'Sem pedidos',
+      cor: COR.violet
+    },
+    {
+      label: 'Devoluções', valor: brlC(d.dev),
+      badge: { txt: nf(taxaDev * 100, 2) + '%', cls: taxaDev <= 0.015 ? 'up' : 'down' },
+      sub: `Líquido: ${brlC(d.fat - d.dev)}`,
+      cor: COR.red
+    },
+    {
+      label: 'Positivação Mês & Diária', valor: `${nf(d.posFat)} clientes`,
+      badge: d.metaPosDia > 0 ? { txt: `${nf(d.mediaPosDia, 1)} / ${d.metaPosDia} dia`, cls: d.mediaPosDia >= d.metaPosDia ? 'up' : 'warn' } : { txt: `${nf(d.mediaPosDia, 1)}/dia`, cls: 'info' },
+      sub: `Em pedidos: ${nf(d.posPed)} cli · ${d.diasFat} dias faturados`,
+      cor: COR.green
+    },
+    {
+      label: 'Mix Vendido', valor: `${nf(d.mixFat)} SKUs`,
+      sub: indMeta ? `de ${nf(indMeta.produtosComEstoque || 0)} c/ estoque` : `${nf(depMeta.produtosComEstoque || 0)} c/ estoque`,
+      cor: COR.amber
+    },
+    {
+      label: 'Volume & Bonificação', valor: `${nf(d.pesoFat / 1000, 2)} ton`,
+      sub: `${nf(d.qtdFat)} itens · Bonif: ${brlC(d.bon)}`,
+      cor: COR.pink
+    }
+  ]);
+
+  // Gráfico Realizado x Meta por Vendedor nessa Indústria
+  const rcaRows = VEND_LISTA.filter(v => rcaPermitido(v.cod)).map(v => {
+    const rec = (per.rcaDep || []).find(x => x.rca === v.cod && x.dep === cod) || {};
+    const m = (v.metasPorDep && v.metasPorDep[cod]) || 0;
+    const f = rec.fat || 0;
+    return { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, meta: m, fat: f, ped: rec.ped || 0, pos: rec.posFat || 0, pct: m > 0 ? f / m : null };
+  }).sort((a, b) => a.fat - b.fat);
+
+  chart('chIndRca', {
+    legend: legenda(), grid: { left: 10, right: 108, top: 34, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => {
+        const r = rcaRows[ps[0].dataIndex];
+        return `<b>${r.nome} (RCA ${r.cod})</b><br>` +
+          `Faturado: <b>${brl(r.fat)}</b>` + (r.meta ? ` (${nf(r.pct * 100, 1)}% da meta)` : '') + `<br>` +
+          (r.meta ? `Meta: <b>${brl(r.meta)}</b><br>` : '') +
+          `Pedidos: <b>${brl(r.ped)}</b> · Positivação: <b>${nf(r.pos)}</b> cli`;
+      }
+    },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: rcaRows.map(r => r.nome), axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
+    series: [
+      { name: 'Meta', type: 'bar', barGap: '-100%', barWidth: 14, z: 1, data: rcaRows.map(r => r.meta), itemStyle: { color: 'rgba(148,163,184,.16)', borderColor: 'rgba(148,163,184,.4)', borderWidth: 1, borderRadius: [0, 4, 4, 0] } },
+      {
+        name: 'Faturado', type: 'bar', barWidth: 14, z: 2,
+        data: rcaRows.map(r => ({ value: +r.fat.toFixed(2), itemStyle: { color: grad(alpha(corMeta(r.pct), .35), corMeta(r.pct), true), borderRadius: [0, 4, 4, 0] } })),
+        label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => { const r = rcaRows[p.dataIndex]; return r.meta > 0 ? `${brlC(r.fat)} (${nf(r.pct * 100, 0)}%)` : brlC(r.fat); } }
+      }
+    ]
+  });
+
+  // Top Seções da Indústria
+  const secs = (per.secoes || [])
+    .filter(s => s.dep === cod)
+    .map(s => {
+      let fat = 0, ped = 0, qtd = 0;
+      Object.entries(s.porRca || {}).forEach(([rca, arr]) => {
+        if (!rcaPermitido(rca)) return;
+        fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[3] || 0;
+      });
+      return { secao: s.secao, fat, ped, qtd, pos: s.posFat, mix: s.mixFat };
+    })
+    .filter(s => s.fat > 0 || s.ped > 0)
+    .sort((a, b) => b.fat - a.fat);
+
+  const topSecs = secs.slice(0, 12).reverse();
+  chart('chIndSecoes', topSecs.length ? {
+    grid: { left: 10, right: 70, top: 10, bottom: 0, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps => { const s = topSecs[ps[0].dataIndex]; return `<b>${s.secao}</b><br>Faturado: <b>${brl(s.fat)}</b><br>Pedidos: <b>${brl(s.ped)}</b><br>Mix: <b>${s.mix} SKUs</b>`; } },
+    xAxis: eixo({ type: 'value', splitNumber: 3, axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: topSecs.map(s => s.secao), axisLabel: { color: '#c7d3e4', fontSize: 10.5, width: 130, overflow: 'truncate' } }),
+    series: [{
+      type: 'bar', barWidth: 14,
+      data: topSecs.map((s, i) => ({ value: +s.fat.toFixed(2), itemStyle: { color: grad(alpha(PALETA[i % PALETA.length], .3), PALETA[i % PALETA.length], true), borderRadius: [0, 5, 5, 0] } })),
+      label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => brlC(p.value) }
+    }]
+  } : null);
+
+  // Evolução Diária da Indústria + Meta de Positivação Diária
+  const dias = (per.diarioDep || [])
+    .filter(x => x.dep === cod)
+    .sort((a, b) => a.data.localeCompare(b.data));
+  $('#tagIndPosDia').textContent = d.metaPosDia > 0 ? `Meta positivação diária: ${d.metaPosDia} clientes/dia` : 'Faturamento e positivação por dia';
+  chart('chIndDiario', dias.length ? {
+    legend: legenda(), grid: { left: 10, right: 16, top: 36, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      formatter: ps => `<b>${fmtDataFull(dias[ps[0].dataIndex].data)}</b><br>` +
+        ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.includes('Posit') ? nf(p.value) + ' cli' : brl(p.value)}</b>`).join('<br>')
+    },
+    xAxis: eixo({ type: 'category', data: dias.map(x => fmtData(x.data)) }),
+    yAxis: [eixo({ type: 'value', axisLabel: { formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
+    series: [
+      { name: 'Faturado', type: 'bar', data: dias.map(x => state.comSupRca ? x.fat : x.fatS), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [4, 4, 0, 0] } },
+      { name: 'Pedidos', type: 'bar', data: dias.map(x => state.comSupRca ? x.ped : x.pedS), itemStyle: { color: 'rgba(167,139,250,.35)', borderRadius: [4, 4, 0, 0] } },
+      {
+        name: 'Positivação (clientes/dia)', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7,
+        data: dias.map(x => state.comSupRca ? x.posFat : x.posFatS),
+        lineStyle: { width: 2.5, color: COR.green }, itemStyle: { color: COR.green },
+        markLine: d.metaPosDia > 0 ? {
+          silent: true, symbol: 'none',
+          lineStyle: { color: COR.amber, type: 'dashed', width: 1.5 },
+          label: { formatter: `Meta ${d.metaPosDia}/dia`, color: COR.amber, fontSize: 10.5 },
+          data: [{ yAxis: d.metaPosDia }]
+        } : undefined
+      }
+    ]
+  } : null);
+
+  // Filtro de seções para tabela de produtos da indústria
+  const selSec = $('#selIndSecao');
+  const curSec = selSec.value;
+  const secUnicas = [...new Set(secs.map(s => s.secao))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  selSec.innerHTML = `<option value="">Todas as seções (${secUnicas.length})</option>` + secUnicas.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  if (secUnicas.includes(curSec)) selSec.value = curSec;
+  renderTabelaProdsIndustria();
+}
+
+function renderTabelaProdsIndustria() {
+  const per = getPer();
+  if (!per || !state.indSel) return;
+  const secF = $('#selIndSecao').value || '';
+  const busca = ($('#buscaIndProd').value || '').trim().toLowerCase();
+
+  const rows = (per.produtos || [])
+    .filter(p => p.dep === state.indSel)
+    .filter(p => !secF || p.sec === secF)
+    .filter(p => !busca || p.desc.toLowerCase().includes(busca) || p.cod.includes(busca) || (p.marca || '').toLowerCase().includes(busca))
+    .map(p => {
+      let fat = 0, ped = 0, qtd = 0;
+      Object.entries(p.porRca || {}).forEach(([rca, arr]) => {
+        if (!rcaPermitido(rca)) return;
+        fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[2] || 0;
+      });
+      return {
+        'Cód.': p.cod, 'Produto': p.desc, 'Seção': p.sec, 'Marca': p.marca || '—',
+        'Faturado': fat, 'Pedidos': ped, 'Devolução': p.dev || 0,
+        'Qtd Itens': qtd, 'Positiv.': p.posFat || 0, 'Estoque Atual': p.estoque
+      };
+    })
+    .filter(r => r['Faturado'] > 0 || r['Pedidos'] > 0 || r['Devolução'] > 0);
+
+  tabela($('#tbIndProds'), rows, {
+    ordem: 'Faturado',
+    esquerda: ['Cód.', 'Produto', 'Seção', 'Marca'],
+    wrap: ['Produto'],
+    fmt: {
+      'Faturado': v => `<b>${brl2(v)}</b>`,
+      'Pedidos': brl2,
+      'Devolução': v => v > 0 ? `<span class="neg">${brl2(v)}</span>` : '—',
+      'Qtd Itens': nf, 'Positiv.': nf,
+      'Estoque Atual': v => v > 0 ? `<span class="pos">${nf(v)}</span>` : `<span class="neg">0</span>`
+    }
+  });
+}
+
+function renderHeatmapRcaInd(per) {
+  const vends = VEND_LISTA.filter(v => !v.ehSupervisorRca);
+  const inds = IND_LISTA;
+  const hd = [];
+  vends.forEach((v, yi) => {
+    inds.forEach((ind, xi) => {
+      const m = (v.metasPorDep && v.metasPorDep[ind.cod]) || 0;
+      const rec = (per.rcaDep || []).find(x => x.rca === v.cod && x.dep === ind.cod);
+      const f = rec ? rec.fat : 0;
+      const p = m > 0 ? +(f / m * 100).toFixed(1) : 0;
+      hd.push([xi, yi, p, f, m]);
+    });
+  });
+  chart('chIndHeat', {
+    grid: { left: 10, right: 20, top: 10, bottom: 72, containLabel: true },
+    tooltip: {
+      formatter: p => {
+        const d = p.data;
+        const v = vends[d[1]], ind = inds[d[0]];
+        return `<b>${v.nome} (RCA ${v.cod})</b> · ${ind.nome}<br>Faturado: <b>${brl(d[3])}</b><br>Meta: <b>${brl(d[4])}</b><br>Atingimento: <b>${nf(d[2], 1)}%</b>`;
+      }
+    },
+    xAxis: eixo({ type: 'category', data: inds.map(i => i.nome), axisLabel: { rotate: 24, fontSize: 10.5, color: '#c7d3e4' } }),
+    yAxis: eixo({ type: 'category', data: vends.map(v => `${v.nome} (${v.cod})`), inverse: true, axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
+    visualMap: {
+      min: 0, max: 140, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 280,
+      textStyle: { color: '#8ca0b8' },
+      inRange: { color: ['#3f1122', '#7f1d1d', '#b45309', '#0e7490', '#059669', '#34d399'] },
+      formatter: v => nf(v, 0) + '%'
+    },
+    series: [{
+      type: 'heatmap', data: hd,
+      itemStyle: { borderColor: '#0b1220', borderWidth: 2, borderRadius: 4 },
+      label: { show: true, color: '#f8fafc', fontSize: 10, fontWeight: 600, formatter: p => nf(p.data[2], 0) + '%' },
+      emphasis: { itemStyle: { shadowBlur: 12, shadowColor: 'rgba(34,211,238,.6)' } }
+    }]
+  });
+}
+
+/* =====================================================================
+   3. VENDEDORES (RCA)
+   ===================================================================== */
+function renderVendedores() {
+  const per = getPer();
+  if (!per) return;
+  const agg = agregaPeriodo(per);
+  const lista = Object.values(agg.porRca).sort((a, b) => b.fat - a.fat);
+  const busca = ($('#buscaRca').value || '').trim().toLowerCase();
+  const vis = lista.filter(o => o.nome.toLowerCase().includes(busca) || o.cod.includes(busca));
+
+  if (!state.rcaSel || !lista.some(o => o.cod === state.rcaSel)) {
+    state.rcaSel = lista[0]?.cod || null;
+  }
+
+  // Dropdown
+  const sel = $('#selRca');
+  sel.innerHTML = lista.map((o, i) =>
+    `<option value="${o.cod}">#${i + 1} · ${o.nome} (${o.cod}) — ${brlC(o.fat)}${o.pctMeta != null ? ` · ${nf(o.pctMeta * 100, 1)}%` : ' · Sup.'}</option>`
+  ).join('');
+  if (state.rcaSel) sel.value = state.rcaSel;
+
+  // Pills
+  $('#pillsRca').innerHTML = lista.map(o => {
+    const tag = o.ehSup
+      ? `<span class="pct-pill" style="background:rgba(167,139,250,.22);color:#c4b5fd">Sup. ${o.cod}</span>`
+      : `<span class="pct-pill" style="background:${alpha(corMeta(o.pctMeta), .18)};color:${corMeta(o.pctMeta)}">${nf(o.pctMeta * 100, 0)}%</span>`;
+    return `<button class="rca-pill ${o.cod === state.rcaSel ? 'on' : ''}" data-rca="${o.cod}"><span>${esc(o.nome)}</span><span class="cod">${o.cod}</span>${tag}</button>`;
+  }).join('');
+  $$('#pillsRca button[data-rca]').forEach(b => b.addEventListener('click', () => selecionarRca(b.dataset.rca)));
+
+  // Ranking table
+  const tbRows = vis.map(o => ({
+    _cod: o.cod, _sel: o.cod === state.rcaSel, _rank: lista.indexOf(o) + 1, _ehSup: o.ehSup,
+    'Vendedor': o.nome,
+    'Meta': o.meta || null,
+    'Faturado': o.fat,
+    '% Meta': o.pctMeta,
+    'Pedidos': o.ped,
+    'Devolução': o.dev,
+    'Positiv.': o.posFat,
+    'Ticket': o.ticket,
+    'Em Aberto': o.aberto
+  }));
+  tabela($('#tbRca'), tbRows, {
+    ordem: 'Faturado',
+    esquerda: ['Vendedor'],
+    fmt: {
+      'Vendedor': (v, r) => r._ehSup
+        ? `<span class="rank sup">SUP</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`
+        : `<span class="rank ${r._rank <= 3 ? 'r' + r._rank : ''}">${r._rank}</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`,
+      'Meta': brl, 'Faturado': v => `<b>${brl(v)}</b>`,
+      '% Meta': (v, r) => r._ehSup ? '<span class="badge violet">Soma na Meta 342</span>' : progHTML(v),
+      'Pedidos': brl,
+      'Devolução': v => v > 0 ? `<span class="neg">${brl(v)}</span>` : '—',
+      'Positiv.': nf, 'Ticket': brl,
+      'Em Aberto': v => v > 0 ? `<span class="warn-txt">${brl(v)}</span>` : '—'
+    },
+    onClick: r => { selecionarRca(r._cod); $('#rcaDetail').scrollIntoView({ behavior: 'smooth' }); }
+  });
+
+  // Scatter Positivação x Faturamento
+  const mxPeso = Math.max(...lista.map(o => o.pesoFat), 1);
+  chart('chRcaScatter', lista.length ? {
+    grid: { left: 10, right: 26, top: 20, bottom: 32, containLabel: true },
+    tooltip: {
+      formatter: p => {
+        const o = lista[p.dataIndex];
+        return `<b>${o.nome} (RCA ${o.cod})</b><br>Faturamento: <b>${brl(o.fat)}</b>` +
+          (o.pctMeta != null ? ` (${nf(o.pctMeta * 100, 1)}% da meta)` : '') +
+          `<br>Positivação: <b>${nf(o.posFat)} clientes</b><br>Peso Bruto: <b>${nf(o.pesoFat / 1000, 2)} ton</b>`;
+      }
+    },
+    xAxis: eixo({ type: 'value', name: 'Clientes positivados', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: '#8ca0b8' } }),
+    yAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    series: [{
+      type: 'scatter',
+      data: lista.map(o => ({
+        value: [o.posFat, +o.fat.toFixed(2), o.pesoFat, o.cod],
+        itemStyle: { color: alpha(o.ehSup ? COR.violet : corMeta(o.pctMeta), .78), borderColor: o.ehSup ? COR.violet : corMeta(o.pctMeta), borderWidth: 1.5, shadowBlur: 12, shadowColor: alpha(corMeta(o.pctMeta), .4) }
+      })),
+      symbolSize: d => 16 + Math.sqrt((d[2] || 0) / mxPeso) * 38,
+      label: { show: true, formatter: p => p.data.value[3], color: '#fff', fontSize: 10, fontWeight: 700 }
+    }]
+  } : null);
+
+  renderDetalheRca(per, agg, lista);
+}
+
+function selecionarRca(cod) {
+  state.rcaSel = cod;
+  renderVendedores();
+}
+
+function renderDetalheRca(per, agg, lista) {
+  const cod = state.rcaSel;
+  if (!cod) return;
+  const o = agg.porRca[cod];
+  const vMeta = VEND_MAP[cod];
+  if (!o || !vMeta) return;
+  const posRank = lista.findIndex(x => x.cod === cod) + 1;
+
+  $('#rcaNome').innerHTML = `${esc(o.nome)} <small>RCA ${cod} · #${posRank} de ${lista.length}${vMeta.nomeErp ? ' · ' + esc(vMeta.nomeErp) : ''}</small>`;
+  $('#rcaSubTag').textContent = o.ehSup
+    ? `Código RCA do Supervisor Roberto (soma na meta geral 342)`
+    : `Meta Individual: ${brl(o.meta)} · Atingimento: ${nf((o.pctMeta || 0) * 100, 1)}%`;
+
+  const saldo = o.meta > 0 ? o.fat - o.meta : null;
+  const taxaDev = o.fat > 0 ? o.dev / o.fat : 0;
+
+  renderKpis($('#kpiRca'), [
+    {
+      label: 'Faturamento', valor: brlC(o.fat),
+      badge: o.ehSup ? { txt: 'RCA Supervisor', cls: 'info' } : { txt: pct(o.pctMeta), cls: clsMeta(o.pctMeta) },
+      sub: o.meta > 0 ? `Meta: ${brlC(o.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Contribui para a meta do Supervisor 342',
+      prog: o.pctMeta, cor: COR.cyan
+    },
+    {
+      label: 'Pedidos de Venda', valor: brlC(o.ped),
+      badge: o.meta > 0 ? { txt: pct(o.ped / o.meta), cls: clsMeta(o.ped / o.meta) } : null,
+      sub: o.ped > 0 ? `${nf(o.fat / o.ped * 100, 1)}% faturado` : 'Sem pedidos',
+      cor: COR.violet
+    },
+    {
+      label: 'Devoluções', valor: brlC(o.dev),
+      badge: { txt: nf(taxaDev * 100, 2) + '%', cls: taxaDev <= 0.015 ? 'up' : 'down' },
+      sub: `Líquido: ${brlC(o.fat - o.dev)}`,
+      cor: COR.red
+    },
+    {
+      label: 'Positivação', valor: `${nf(o.posFat)} clientes`,
+      badge: { txt: `${nf(o.mediaPosDia, 1)}/dia`, cls: 'info' },
+      sub: `Pedidos: ${nf(o.posPed)} cli · ${o.diasFat} dias faturados`,
+      cor: COR.green
+    },
+    {
+      label: 'Ticket Médio & Mix', valor: brl(o.ticket),
+      sub: `${nf(o.mixFat)} SKUs · ${nf(o.pesoFat / 1000, 2)} ton`,
+      cor: COR.blue
+    },
+    {
+      label: 'Pedidos em Aberto', valor: brlC(o.aberto),
+      sub: `${nf(agg.statusList.filter(s => s.rca === cod).length)} pedidos pendentes`,
+      cor: COR.amber
+    }
+  ]);
+
+  // Dados por indústria do vendedor
+  const indRows = IND_LISTA.map(ind => {
+    const rec = (per.rcaDep || []).find(x => x.rca === cod && x.dep === ind.cod) || {};
+    const m = (vMeta.metasPorDep && vMeta.metasPorDep[ind.cod]) || 0;
+    const f = rec.fat || 0;
+    const diasF = rec.diasFat || 0;
+    const medDia = diasF > 0 ? (rec.somaPosFatDia || 0) / diasF : 0;
+    return {
+      cod: ind.cod, nome: ind.nome, meta: m, fat: f, ped: rec.ped || 0, dev: rec.dev || 0,
+      pos: rec.posFat || 0, mix: rec.mixFat || 0, medDia, metaPosDia: ind.metaPosDiaria || 0,
+      pct: m > 0 ? f / m : null
+    };
+  });
+
+  // Se escopo = todos, incluir extras vendidos pelo vendedor
+  if (state.escopo === 'todos') {
+    (per.rcaDep || []).filter(x => x.rca === cod && !depNaMeta(x.dep)).forEach(rec => {
+      const diasF = rec.diasFat || 0;
+      indRows.push({
+        cod: rec.dep, nome: nomeDep(rec.dep) + ' (Extra)', meta: 0, fat: rec.fat || 0,
+        ped: rec.ped || 0, dev: rec.dev || 0, pos: rec.posFat || 0, mix: rec.mixFat || 0,
+        medDia: diasF > 0 ? (rec.somaPosFatDia || 0) / diasF : 0, metaPosDia: 0, pct: null
+      });
     });
   }
+
+  const indChart = indRows.slice().sort((a, b) => (a.fat || 0) - (b.fat || 0));
+  chart('chRcaInd', {
+    legend: legenda(), grid: { left: 10, right: 108, top: 34, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => {
+        const r = indChart[ps[0].dataIndex];
+        return `<b>${r.nome}</b><br>Faturado: <b>${brl(r.fat)}</b>` + (r.meta ? ` (${nf(r.pct * 100, 1)}% da meta)` : '') +
+          (r.meta ? `<br>Meta: <b>${brl(r.meta)}</b>` : '') + `<br>Pedidos: <b>${brl(r.ped)}</b> · Positiv.: <b>${nf(r.pos)}</b>`;
+      }
+    },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: indChart.map(r => r.nome), axisLabel: { color: '#c7d3e4', fontSize: 10.8 } }),
+    series: [
+      { name: 'Meta', type: 'bar', barGap: '-100%', barWidth: 14, z: 1, data: indChart.map(r => r.meta), itemStyle: { color: 'rgba(148,163,184,.16)', borderColor: 'rgba(148,163,184,.4)', borderWidth: 1, borderRadius: [0, 4, 4, 0] } },
+      {
+        name: 'Faturado', type: 'bar', barWidth: 14, z: 2,
+        data: indChart.map(r => ({ value: +r.fat.toFixed(2), itemStyle: { color: grad(alpha(corMeta(r.pct), .35), corMeta(r.pct), true), borderRadius: [0, 4, 4, 0] } })),
+        label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => { const r = indChart[p.dataIndex]; return r.meta > 0 ? `${brlC(r.fat)} (${nf(r.pct * 100, 0)}%)` : brlC(r.fat); } }
+      }
+    ]
+  });
+
+  // Evolução diária do vendedor
+  const dias = (per.diarioRca || []).filter(x => x.rca === cod).sort((a, b) => a.data.localeCompare(b.data));
+  chart('chRcaDiario', dias.length ? {
+    legend: legenda(), grid: { left: 10, right: 10, top: 36, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      formatter: ps => `<b>${fmtDataFull(dias[ps[0].dataIndex].data)}</b><br>` +
+        ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.includes('Posit') ? nf(p.value) + ' cli' : brl(p.value)}</b>`).join('<br>')
+    },
+    xAxis: eixo({ type: 'category', data: dias.map(x => fmtData(x.data)) }),
+    yAxis: [eixo({ type: 'value', axisLabel: { formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
+    series: [
+      { name: 'Faturado', type: 'bar', data: dias.map(x => +(x.fatM + (state.escopo === 'todos' ? x.fatO : 0)).toFixed(2)), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [4, 4, 0, 0] } },
+      { name: 'Positivação', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7, data: dias.map(x => state.escopo === 'meta' ? x.posFatM : x.posFatA), lineStyle: { width: 2.5, color: COR.amber }, itemStyle: { color: COR.amber } }
+    ]
+  } : null);
+
+  // Tabela metas por indústria do vendedor
+  tabela($('#tbRcaInd'), indRows.map(r => ({
+    'Indústria': `${r.cod} · ${r.nome}`,
+    'Meta': r.meta || null,
+    'Faturado': r.fat,
+    '% Meta': r.pct,
+    'Diferença': r.meta > 0 ? r.fat - r.meta : null,
+    'Pedidos': r.ped,
+    'Devolução': r.dev,
+    'Positiv. Mês': r.pos,
+    'Média Cli/Dia': r.medDia,
+    'Meta Pos./Dia': r.metaPosDia || null,
+    'Mix SKUs': r.mix
+  })), {
+    ordem: 'Faturado', esquerda: ['Indústria'],
+    fmt: {
+      'Meta': brl, 'Faturado': v => `<b>${brl(v)}</b>`, '% Meta': v => progHTML(v),
+      'Diferença': v => `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${brl(v)}</span>`,
+      'Pedidos': brl, 'Devolução': v => v > 0 ? `<span class="neg">${brl(v)}</span>` : '—',
+      'Positiv. Mês': nf, 'Média Cli/Dia': v => nf(v, 1), 'Meta Pos./Dia': v => nf(v, 0) + '/dia', 'Mix SKUs': nf
+    }
+  });
+
+  // Top Seções do vendedor
+  const secsRca = (per.secoes || [])
+    .filter(s => depPermitido(s.dep) && s.porRca && s.porRca[cod])
+    .map(s => ({ name: s.secao, dep: nomeDep(s.dep), value: +(s.porRca[cod][0] || 0).toFixed(2) }))
+    .filter(s => s.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const topS = secsRca.slice(0, 8);
+  const resto = secsRca.slice(8).reduce((s, x) => s + x.value, 0);
+  if (resto > 0) topS.push({ name: 'Outras seções', dep: '', value: +resto.toFixed(2) });
+  chart('chRcaSecoes', topS.length ? {
+    tooltip: { trigger: 'item', formatter: p => `${p.marker}<b>${p.name}</b>${p.data.dep ? '<br>' + p.data.dep : ''}<br><b>${brl(p.value)}</b> (${nf(p.percent, 1)}%)` },
+    series: [{
+      type: 'pie', radius: ['26%', '68%'], roseType: 'radius',
+      itemStyle: { borderRadius: 6, borderColor: '#0b1220', borderWidth: 2 },
+      label: { color: '#c7d3e4', fontSize: 10, width: 100, overflow: 'break' },
+      data: topS
+    }]
+  } : null);
+
+  // Filtro de departamento para produtos do vendedor
+  const selDep = $('#selRcaDep');
+  const curDep = selDep.value;
+  const depsDoRca = [...new Set((per.produtos || []).filter(p => depPermitido(p.dep) && p.porRca && p.porRca[cod]).map(p => p.dep))];
+  selDep.innerHTML = `<option value="">Todos os deptos (${depsDoRca.length})</option>` +
+    depsDoRca.map(d => `<option value="${d}">${d} · ${esc(nomeDep(d))}</option>`).join('');
+  if (depsDoRca.includes(curDep)) selDep.value = curDep;
+  renderTabelaProdsRca();
 }
 
-{
-  const p = R.predHist || R.predRca, c = R.camil;
-  $('#chipPeriodo').textContent = [p ? `Predilecta ${mesesTxt(p.meses)}/${p.ano}` : null, c ? `Camil ${mesesTxt(c.meses)}/${c.ano}` : null].filter(Boolean).join(' · ') || 'Sem dados';
+function renderTabelaProdsRca() {
+  const per = getPer();
+  if (!per || !state.rcaSel) return;
+  const cod = state.rcaSel;
+  const depF = $('#selRcaDep').value || '';
+  const busca = ($('#buscaRcaProd').value || '').trim().toLowerCase();
+
+  const rows = (per.produtos || [])
+    .filter(p => depPermitido(p.dep) && p.porRca && p.porRca[cod])
+    .filter(p => !depF || p.dep === depF)
+    .filter(p => !busca || p.desc.toLowerCase().includes(busca) || p.cod.includes(busca) || p.sec.toLowerCase().includes(busca))
+    .map(p => {
+      const arr = p.porRca[cod];
+      return {
+        'Cód.': p.cod, 'Produto': p.desc, 'Departamento': nomeDep(p.dep), 'Seção': p.sec,
+        'Faturado': arr[0] || 0, 'Pedidos': arr[1] || 0, 'Qtd': arr[2] || 0, 'Estoque': p.estoque
+      };
+    });
+
+  tabela($('#tbRcaProds'), rows, {
+    ordem: 'Faturado', esquerda: ['Cód.', 'Produto', 'Departamento', 'Seção'], wrap: ['Produto'],
+    fmt: {
+      'Faturado': v => `<b>${brl2(v)}</b>`, 'Pedidos': brl2, 'Qtd': nf,
+      'Estoque': v => v > 0 ? `<span class="pos">${nf(v)}</span>` : `<span class="neg">0</span>`
+    }
+  });
 }
-if (!D.relatorios.length) toast('Nenhum dado carregado. Rode o <b>atualizar-dados.ps1</b>.', 8000);
-irPara(location.hash.slice(1) || 'geral');
+
+/* =====================================================================
+   4. OPERAÇÕES & PRODUTOS
+   ===================================================================== */
+function renderOperacoes() {
+  $$('#segOpTab button').forEach(b => b.classList.toggle('on', b.dataset.v === state.opTab));
+  $$('.op-pane').forEach(p => p.classList.toggle('active', p.id === 'op-' + state.opTab));
+  if (state.opTab === 'status') renderOpStatus();
+  else if (state.opTab === 'devolucoes') renderOpDevolucoes();
+  else renderOpProdutos();
+  requestAnimationFrame(() => Object.values(charts).forEach(c => c.resize()));
+}
+
+function renderOpStatus() {
+  const lista = (D.statusPedidos || []).filter(s => rcaPermitido(s.rca) && (state.escopo === 'todos' || s.temMetaDep));
+  const porSit = { LIBERADO: { q: 0, v: 0 }, MONTADO: { q: 0, v: 0 }, BLOQUEADO: { q: 0, v: 0 } };
+  let totalV = 0, totalPeso = 0;
+  lista.forEach(s => {
+    totalV += s.valor; totalPeso += s.peso;
+    if (!porSit[s.situacao]) porSit[s.situacao] = { q: 0, v: 0 };
+    porSit[s.situacao].q++; porSit[s.situacao].v += s.valor;
+  });
+
+  renderKpis($('#kpiStatus'), [
+    { label: 'Total em Aberto', valor: brlC(totalV), sub: `${nf(lista.length)} pedidos · ${nf(totalPeso / 1000, 2)} ton`, cor: COR.cyan },
+    { label: 'Liberados', valor: brlC(porSit.LIBERADO.v), badge: { txt: `${porSit.LIBERADO.q} ped.`, cls: 'up' }, sub: 'Prontos para faturamento', cor: COR.green },
+    { label: 'Montados', valor: brlC(porSit.MONTADO.v), badge: { txt: `${porSit.MONTADO.q} ped.`, cls: 'warn' }, sub: 'Em separação / carga', cor: COR.amber },
+    { label: 'Bloqueados', valor: brlC(porSit.BLOQUEADO.v), badge: { txt: `${porSit.BLOQUEADO.q} ped.`, cls: porSit.BLOQUEADO.q ? 'down' : 'up' }, sub: 'Atenção comercial / crédito', cor: COR.red }
+  ]);
+
+  const sitData = [
+    { name: 'LIBERADO', value: +porSit.LIBERADO.v.toFixed(2), itemStyle: { color: COR.green } },
+    { name: 'MONTADO', value: +porSit.MONTADO.v.toFixed(2), itemStyle: { color: COR.amber } },
+    { name: 'BLOQUEADO', value: +porSit.BLOQUEADO.v.toFixed(2), itemStyle: { color: COR.red } }
+  ].filter(x => x.value > 0);
+  chart('chStatusDonut', sitData.length ? {
+    tooltip: { trigger: 'item', formatter: p => `${p.marker}<b>${p.name}</b><br>${brl2(p.value)} (${nf(p.percent, 1)}%)` },
+    legend: legenda({ top: 'bottom' }),
+    series: [{ type: 'pie', radius: ['48%', '74%'], center: ['50%', '45%'], itemStyle: { borderRadius: 6, borderColor: '#0b1220', borderWidth: 2 }, label: { color: '#fff', fontSize: 11, formatter: p => nf(p.percent, 1) + '%' }, data: sitData }]
+  } : null);
+
+  const byRca = {};
+  lista.forEach(s => {
+    if (!byRca[s.rca]) byRca[s.rca] = { rca: s.rca, LIBERADO: 0, MONTADO: 0, BLOQUEADO: 0, tot: 0 };
+    byRca[s.rca][s.situacao] = (byRca[s.rca][s.situacao] || 0) + s.valor;
+    byRca[s.rca].tot += s.valor;
+  });
+  const rArr = Object.values(byRca).sort((a, b) => a.tot - b.tot);
+  chart('chStatusRca', rArr.length ? {
+    legend: legenda(), grid: { left: 10, right: 64, top: 34, bottom: 0, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl2 },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: rArr.map(r => `${nomeRca(r.rca)} (${r.rca})`) }),
+    series: [
+      { name: 'LIBERADO', type: 'bar', stack: 's', barWidth: 14, data: rArr.map(r => +r.LIBERADO.toFixed(2)), itemStyle: { color: COR.green } },
+      { name: 'MONTADO', type: 'bar', stack: 's', data: rArr.map(r => +r.MONTADO.toFixed(2)), itemStyle: { color: COR.amber } },
+      { name: 'BLOQUEADO', type: 'bar', stack: 's', data: rArr.map(r => +r.BLOQUEADO.toFixed(2)), itemStyle: { color: COR.red, borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => brlC(rArr[p.dataIndex].tot) } }
+    ]
+  } : null);
+
+  const selR = $('#selStatusRca');
+  const curR = selR.value;
+  const rcasUniq = [...new Set(lista.map(s => s.rca))].sort((a, b) => nomeRca(a).localeCompare(nomeRca(b), 'pt-BR'));
+  selR.innerHTML = '<option value="">Todos os RCAs</option>' + rcasUniq.map(c => `<option value="${c}">${esc(nomeRca(c))} (${c})</option>`).join('');
+  if (rcasUniq.includes(curR)) selR.value = curR;
+  renderTabelaStatus();
+}
+
+function renderTabelaStatus() {
+  const sitF = $('#selStatusSit').value || '';
+  const rcaF = $('#selStatusRca').value || '';
+  const rows = (D.statusPedidos || [])
+    .filter(s => rcaPermitido(s.rca) && (state.escopo === 'todos' || s.temMetaDep))
+    .filter(s => (!sitF || s.situacao === sitF) && (!rcaF || s.rca === rcaF))
+    .map(s => ({
+      'Data': fmtDataFull(s.data), 'Vendedor': `${nomeRca(s.rca)} (${s.rca})`, 'Nº Pedido': s.pedido,
+      'Situação': s.situacao, 'Tipo': s.tipo,
+      'Departamentos': (s.deps || []).map(nomeDep).join(', ') || '—',
+      'Valor': s.valor, 'Peso (kg)': s.peso
+    }));
+  tabela($('#tbStatus'), rows, {
+    ordem: 'Valor', esquerda: ['Data', 'Vendedor', 'Nº Pedido', 'Situação', 'Tipo', 'Departamentos'], wrap: ['Departamentos'],
+    fmt: {
+      'Situação': v => `<span class="badge ${v === 'BLOQUEADO' ? 'danger' : v === 'MONTADO' ? 'warn' : 'ok'}">${esc(v)}</span>`,
+      'Valor': v => `<b>${brl2(v)}</b>`, 'Peso (kg)': v => nf(v, 1)
+    }
+  });
+}
+
+function renderOpDevolucoes() {
+  const per = getPer();
+  if (!per) return;
+  const agg = agregaPeriodo(per);
+  const devs = (per.devolucoes || []).filter(d => rcaPermitido(d.rca) && (state.escopo === 'todos' || d.naMeta));
+  const totDev = devs.reduce((s, d) => s + d.valor, 0);
+  const totQtd = devs.reduce((s, d) => s + d.qtd, 0);
+  const nfs = new Set(devs.map(d => d.nf)).size;
+  const taxa = agg.fat > 0 ? totDev / agg.fat : 0;
+
+  renderKpis($('#kpiDev'), [
+    { label: 'Total Devolvido', valor: brl2(totDev), badge: { txt: nf(taxa * 100, 2) + '% do fat.', cls: taxa <= 0.015 ? 'up' : 'down' }, sub: `Líquido: ${brlC(agg.fat - totDev)}`, cor: COR.red },
+    { label: 'Notas com Devolução', valor: nf(nfs), sub: `${nf(devs.length)} itens devolvidos`, cor: COR.amber },
+    { label: 'Quantidade Devolvida', valor: nf(totQtd), sub: 'unidades / caixas', cor: COR.violet },
+    { label: 'Ticket Médio Devol.', valor: nfs ? brl2(totDev / nfs) : '—', sub: 'por nota fiscal', cor: COR.cyan }
+  ]);
+
+  const byRca = {}, byDep = {};
+  devs.forEach(d => {
+    byRca[d.rca] = (byRca[d.rca] || 0) + d.valor;
+    byDep[d.dep] = (byDep[d.dep] || 0) + d.valor;
+  });
+  const rOrd = Object.entries(byRca).sort((a, b) => a[1] - b[1]);
+  chart('chDevRca', rOrd.length ? {
+    grid: { left: 10, right: 66, top: 10, bottom: 0, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl2 },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: rOrd.map(([c]) => `${nomeRca(c)} (${c})`) }),
+    series: [{ type: 'bar', barWidth: 14, data: rOrd.map(([, v]) => +v.toFixed(2)), itemStyle: { color: grad('rgba(251,113,133,.35)', '#fb7185', true), borderRadius: [0, 5, 5, 0] }, label: { show: true, position: 'right', color: '#fecdd3', fontSize: 10.5, formatter: p => brlC(p.value) } }]
+  } : null);
+
+  const dOrd = Object.entries(byDep).sort((a, b) => a[1] - b[1]);
+  chart('chDevDep', dOrd.length ? {
+    grid: { left: 10, right: 66, top: 10, bottom: 0, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: brl2 },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: dOrd.map(([c]) => nomeDep(c)) }),
+    series: [{ type: 'bar', barWidth: 14, data: dOrd.map(([, v]) => +v.toFixed(2)), itemStyle: { color: grad('rgba(251,191,36,.35)', '#fbbf24', true), borderRadius: [0, 5, 5, 0] }, label: { show: true, position: 'right', color: '#fde68a', fontSize: 10.5, formatter: p => brlC(p.value) } }]
+  } : null);
+
+  const selR = $('#selDevRca');
+  const curR = selR.value;
+  const rcasU = [...new Set(devs.map(d => d.rca))].sort((a, b) => nomeRca(a).localeCompare(nomeRca(b), 'pt-BR'));
+  selR.innerHTML = '<option value="">Todos os RCAs</option>' + rcasU.map(c => `<option value="${c}">${esc(nomeRca(c))} (${c})</option>`).join('');
+  if (rcasU.includes(curR)) selR.value = curR;
+  renderTabelaDev();
+}
+
+function renderTabelaDev() {
+  const per = getPer();
+  if (!per) return;
+  const rcaF = $('#selDevRca').value || '';
+  const busca = ($('#buscaDev').value || '').trim().toLowerCase();
+  const rows = (per.devolucoes || [])
+    .filter(d => rcaPermitido(d.rca) && (state.escopo === 'todos' || d.naMeta))
+    .filter(d => !rcaF || d.rca === rcaF)
+    .filter(d => !busca || d.cliente.toLowerCase().includes(busca) || d.produto.toLowerCase().includes(busca) || d.nf.includes(busca) || d.prodCod.includes(busca))
+    .map(d => ({
+      'Data': fmtDataFull(d.data), 'NF': d.nf, 'Vendedor': `${nomeRca(d.rca)} (${d.rca})`,
+      'Cliente': d.cliente, 'Produto': `${d.prodCod} · ${d.produto}`,
+      'Departamento': nomeDep(d.dep), 'Seção': d.secao, 'Qtd': d.qtd, 'Valor': d.valor
+    }));
+  tabela($('#tbDev'), rows, {
+    ordem: 'Valor', esquerda: ['Data', 'NF', 'Vendedor', 'Cliente', 'Produto', 'Departamento', 'Seção'], wrap: ['Cliente', 'Produto'],
+    fmt: { 'Qtd': nf, 'Valor': v => `<span class="neg">${brl2(v)}</span>` }
+  });
+}
+
+function renderOpProdutos() {
+  const per = getPer();
+  if (!per) return;
+  const prods = (per.produtos || []).filter(p => depPermitido(p.dep));
+  const comEst = prods.filter(p => p.estoque > 0).length;
+  const semEst = prods.length - comEst;
+  const secsU = new Set(prods.map(p => `${p.dep}|${p.sec}`)).size;
+
+  renderKpis($('#kpiProds'), [
+    { label: 'Produtos Movimentados', valor: nf(prods.length), sub: `no filtro atual (${state.escopo === 'meta' ? '11 indústrias' : 'todos deptos'})`, cor: COR.cyan },
+    { label: 'Seções Ativas', valor: nf(secsU), sub: 'cruzadas via PRODUTOS.xlsx', cor: COR.violet },
+    { label: 'Com Estoque Disponível', valor: nf(comEst), badge: { txt: prods.length ? nf(comEst / prods.length * 100, 0) + '%' : '—', cls: 'up' }, sub: 'prontos para reposição', cor: COR.green },
+    { label: 'Ruptura / Sem Estoque', valor: nf(semEst), badge: { txt: semEst ? 'Atenção' : 'OK', cls: semEst ? 'warn' : 'up' }, sub: 'vendidos mas estoque atual = 0', cor: COR.red }
+  ]);
+
+  const selDep = $('#selCatDep');
+  const curDep = selDep.value;
+  const depsU = [...new Set(prods.map(p => p.dep))].sort((a, b) => nomeDep(a).localeCompare(nomeDep(b), 'pt-BR'));
+  selDep.innerHTML = `<option value="">Todos os departamentos (${depsU.length})</option>` + depsU.map(d => `<option value="${d}">${d} · ${esc(nomeDep(d))}</option>`).join('');
+  if (depsU.includes(curDep)) selDep.value = curDep;
+  atualizarSelectSecaoCatalogo();
+  renderTabelaCatalogo();
+}
+
+function atualizarSelectSecaoCatalogo() {
+  const per = getPer();
+  if (!per) return;
+  const depF = $('#selCatDep').value || '';
+  const prods = (per.produtos || []).filter(p => depPermitido(p.dep) && (!depF || p.dep === depF));
+  const secs = [...new Set(prods.map(p => p.sec))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const selSec = $('#selCatSec');
+  const curSec = selSec.value;
+  selSec.innerHTML = `<option value="">Todas as seções (${secs.length})</option>` + secs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  if (secs.includes(curSec)) selSec.value = curSec;
+}
+
+function renderTabelaCatalogo() {
+  const per = getPer();
+  if (!per) return;
+  const depF = $('#selCatDep').value || '';
+  const secF = $('#selCatSec').value || '';
+  const busca = ($('#buscaCatProd').value || '').trim().toLowerCase();
+
+  const rows = (per.produtos || [])
+    .filter(p => depPermitido(p.dep) && (!depF || p.dep === depF) && (!secF || p.sec === secF))
+    .filter(p => !busca || p.desc.toLowerCase().includes(busca) || p.cod.includes(busca) || (p.marca || '').toLowerCase().includes(busca))
+    .map(p => {
+      let fat = 0, ped = 0, qtd = 0;
+      Object.entries(p.porRca || {}).forEach(([rca, arr]) => {
+        if (!rcaPermitido(rca)) return;
+        fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[2] || 0;
+      });
+      return {
+        'Cód.': p.cod, 'Produto': p.desc, 'Departamento': nomeDep(p.dep), 'Seção': p.sec,
+        'Marca': p.marca || '—', 'Faturado': fat, 'Pedidos': ped, 'Devolução': p.dev || 0,
+        'Qtd': qtd, 'Positiv.': p.posFat || 0, 'Estoque': p.estoque
+      };
+    })
+    .filter(r => r['Faturado'] > 0 || r['Pedidos'] > 0 || r['Devolução'] > 0);
+
+  tabela($('#tbCatProds'), rows, {
+    ordem: 'Faturado', esquerda: ['Cód.', 'Produto', 'Departamento', 'Seção', 'Marca'], wrap: ['Produto'],
+    fmt: {
+      'Faturado': v => `<b>${brl2(v)}</b>`, 'Pedidos': brl2,
+      'Devolução': v => v > 0 ? `<span class="neg">${brl2(v)}</span>` : '—',
+      'Qtd': nf, 'Positiv.': nf,
+      'Estoque': v => v > 0 ? `<span class="pos">${nf(v)}</span>` : `<span class="neg">0</span>`
+    }
+  });
+}
+
+/* =====================================================================
+   5. FONTES DE DADOS
+   ===================================================================== */
+function renderFontes() {
+  $('#tagOrigem').textContent = D.origem || '';
+  tabela($('#tbFontes'), (D.fontes || []).map(f => ({
+    'Arquivo': f.arquivo, 'Tipo': f.tipo,
+    'Linhas Lidas': f.linhasLidas,
+    'Filtradas (Equipe)': f.linhasFiltradas,
+    'Modificado em': f.modificado
+  })), {
+    esquerda: ['Arquivo', 'Tipo', 'Modificado em'],
+    fmt: { 'Linhas Lidas': nf, 'Filtradas (Equipe)': v => `<b class="pos">${nf(v)}</b>` }
+  });
+
+  $('#tagRcasCount').textContent = `${VEND_LISTA.length} RCAs · Sup. ${SUP.cod}`;
+  tabela($('#tbFontesRcas'), VEND_LISTA.map(v => ({
+    'RCA': v.cod, 'Nome': v.nome, 'Cadastro ERP': v.nomeErp || '—',
+    'Papel': v.ehSupervisorRca ? 'RCA do Supervisor' : 'Vendedor',
+    'Meta Total': v.metaTotal || null
+  })), {
+    esquerda: ['RCA', 'Nome', 'Cadastro ERP', 'Papel'],
+    fmt: {
+      'Papel': v => `<span class="badge ${v.includes('Supervisor') ? 'violet' : 'info'}">${esc(v)}</span>`,
+      'Meta Total': brl
+    }
+  });
+}
+
+/* ---------------- navegação e renderização ---------------- */
+const PAGINAS = {
+  geral: ['Visão Geral', 'Acompanhamento de metas do time, faturamento, pedidos e devoluções', renderGeral],
+  industrias: ['Metas & Indústrias', 'Desempenho das 11 indústrias, positivação diária, seções e produtos', renderIndustrias],
+  vendedores: ['Vendedores (RCA)', 'Ficha individual de metas, ranking e eficiência da equipe', renderVendedores],
+  operacoes: ['Operações & Produtos', 'Pedidos em aberto (status), devoluções e catálogo de produtos', renderOperacoes],
+  fontes: ['Fontes de Dados', 'Planilhas lidas, filtros aplicados e guia para base 2025', renderFontes]
+};
+
+function renderPaginaAtual() {
+  atualizarChipYoy();
+  const fn = PAGINAS[state.pagina]?.[2];
+  if (fn) fn();
+  requestAnimationFrame(() => Object.values(charts).forEach(c => c.resize()));
+}
+
+function irPara(p) {
+  if (!PAGINAS[p]) p = 'geral';
+  state.pagina = p;
+  $$('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.page === p));
+  $$('.page').forEach(s => s.classList.toggle('active', s.id === 'pg-' + p));
+  $('#pageTitle').textContent = PAGINAS[p][0];
+  $('#pageSub').textContent = PAGINAS[p][1];
+  $('#sidebar').classList.remove('open');
+  renderPaginaAtual();
+}
+
+function atualizarChipYoy() {
+  const chip = $('#chipYoy');
+  if (!chip) return;
+  const ant = getPerAnt();
+  if (ant) {
+    chip.classList.add('ok');
+    chip.textContent = `Comparativo YoY ativo (vs ${fmtPeriodoCurto(ant.key)})`;
+  } else {
+    chip.classList.remove('ok');
+    chip.textContent = `Base ${fmtPeriodoCurto(state.periodo)} · pronta para 2025`;
+  }
+}
+
+/* ---------------- inicialização & eventos ---------------- */
+function init() {
+  // Sidebar info
+  $('#supNomeSide').textContent = SUP.nome || 'Supervisor Roberto';
+  $('#supCodSide').textContent = `Sup. ${SUP.cod || '342'} · RCA ${SUP.rcaCod || '133'} · ${VEND_LISTA.length} RCAs`;
+  $('#txtToggleSupRca').textContent = `Incluir RCA ${SUP.rcaCod || '133'} (Roberto)`;
+
+  // Períodos
+  const selPer = $('#selPeriodo');
+  selPer.innerHTML = PERIODOS.slice().reverse().map(pk => `<option value="${pk}">${fmtPeriodo(pk)}</option>`).join('');
+  if (state.periodo) selPer.value = state.periodo;
+  selPer.addEventListener('change', e => { state.periodo = e.target.value; renderPaginaAtual(); });
+
+  // Escopo
+  $$('#segEscopo button').forEach(b => b.addEventListener('click', () => {
+    $$('#segEscopo button').forEach(x => x.classList.toggle('on', x === b));
+    state.escopo = b.dataset.v;
+    renderPaginaAtual();
+  }));
+
+  // Toggle RCA Supervisor
+  $('#btnToggleSupRca').addEventListener('click', e => {
+    state.comSupRca = !state.comSupRca;
+    e.currentTarget.classList.toggle('on', state.comSupRca);
+    renderPaginaAtual();
+  });
+
+  // Mobile menu
+  $('#btnMenu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+
+  // Indústrias events
+  $('#selInd').addEventListener('change', e => { state.indSel = e.target.value; renderIndustrias(); });
+  $('#selIndSecao').addEventListener('change', renderTabelaProdsIndustria);
+  $('#buscaIndProd').addEventListener('input', renderTabelaProdsIndustria);
+
+  // Vendedores events
+  $('#selRca').addEventListener('change', e => selecionarRca(e.target.value));
+  $('#buscaRca').addEventListener('input', renderVendedores);
+  $('#selRcaDep').addEventListener('change', renderTabelaProdsRca);
+  $('#buscaRcaProd').addEventListener('input', renderTabelaProdsRca);
+
+  // Operações events
+  $$('#segOpTab button').forEach(b => b.addEventListener('click', () => { state.opTab = b.dataset.v; renderOperacoes(); }));
+  $('#selStatusSit').addEventListener('change', renderTabelaStatus);
+  $('#selStatusRca').addEventListener('change', renderTabelaStatus);
+  $('#selDevRca').addEventListener('change', renderTabelaDev);
+  $('#buscaDev').addEventListener('input', renderTabelaDev);
+  $('#selCatDep').addEventListener('change', () => { atualizarSelectSecaoCatalogo(); renderTabelaCatalogo(); });
+  $('#selCatSec').addEventListener('change', renderTabelaCatalogo);
+  $('#buscaCatProd').addEventListener('input', renderTabelaCatalogo);
+
+  // Hash nav
+  window.addEventListener('hashchange', () => irPara(location.hash.slice(1)));
+
+  // Relógio e timestamp
+  const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+  tick(); setInterval(tick, 1000);
+  if (D.geradoEm) {
+    const [d, h] = D.geradoEm.split(' ');
+    $('#geradoEm').textContent = d.split('-').reverse().join('/') + ' às ' + (h || '').slice(0, 5);
+  }
+
+  // Botão link fixo 24h
+  const LINK_NUVEM = 'https://ArgonBlank.github.io/argon-dashboard/';
+  const btnShare = $('#btnShare');
+  if (btnShare) {
+    btnShare.style.display = 'inline-flex';
+    btnShare.addEventListener('click', () => {
+      navigator.clipboard.writeText(LINK_NUVEM);
+      toast(`✔ Link fixo 24h copiado:<br><b>${LINK_NUVEM}</b>`, 5000);
+    });
+  }
+
+  // Botão Atualizar dados (local vs GitHub Pages)
+  $('#btnAtualizar').addEventListener('click', async () => {
+    const b = $('#btnAtualizar');
+    if (location.protocol === 'file:') { toast('Para atualizar pelo botão, abra o dashboard pelo <b>iniciar-dashboard.bat</b> (servidor local).'); return; }
+    const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    b.classList.add('loading'); b.disabled = true;
+    if (isLocal) {
+      try {
+        const r = await fetch('/api/atualizar', { method: 'POST' });
+        const j = await r.json();
+        if (j.ok) { toast('✔ Planilhas lidas e nuvem atualizada! Recarregando...'); setTimeout(() => location.reload(), 900); }
+        else toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + esc(j.log || '') + '</pre>', 9000);
+      } catch (e) {
+        toast('Servidor local desligado. Abra o <b>iniciar-dashboard.bat</b> para ler novas planilhas.');
+      } finally { b.classList.remove('loading'); b.disabled = false; }
+    } else {
+      try {
+        const r = await fetch(`data/dados.js?t=${Date.now()}`, { cache: 'no-store' });
+        if (!r.ok) throw new Error('Falha ao buscar dados');
+        const txt = await r.text();
+        const m = txt.match(/"geradoEm"\s*:\s*"([^"]+)"/);
+        const novoGerado = m ? m[1] : null;
+        toast(novoGerado && novoGerado !== D.geradoEm ? '✔ Novos dados encontrados na nuvem! Recarregando...' : '✔ Dados sincronizados com a nuvem! Recarregando...');
+        setTimeout(() => {
+          const url = new URL(location.href);
+          url.searchParams.set('v', Date.now());
+          location.replace(url.toString());
+        }, 800);
+      } catch (e) {
+        toast('Não foi possível verificar atualizações na nuvem agora.');
+        b.classList.remove('loading'); b.disabled = false;
+      }
+    }
+  });
+
+  if (!PERIODOS.length) toast('Nenhum dado carregado. Rode o <b>atualizar-dados.ps1</b>.', 8000);
+  irPara(location.hash.slice(1) || 'geral');
+}
+
+function toast(msg, ms = 4000) {
+  const t = $('#toast');
+  t.innerHTML = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+init();
 })();
