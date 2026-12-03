@@ -1553,6 +1553,9 @@ function prepararAnimacaoDashboard() {
 
 function iniciarAbertura() {
   const overlay = $('#introOverlay');
+  const stage = $('#introStage');
+  const countEl = $('#introBrandsCount');
+  const statusEl = $('#introStatus');
   const paginaInicial = location.hash.slice(1) || 'geral';
   const reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1564,7 +1567,9 @@ function iniciarAbertura() {
   }
 
   let fase2Iniciada = false;
-  let timerFase2 = null;
+  const timers = [];
+  const agendar = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
+  const limparTimers = () => { while (timers.length) clearTimeout(timers.pop()); };
 
   const finalizarIntro = () => {
     bootAnimating = false;
@@ -1577,7 +1582,7 @@ function iniciarAbertura() {
   const iniciarFase2 = () => {
     if (fase2Iniciada) return;
     fase2Iniciada = true;
-    clearTimeout(timerFase2);
+    limparTimers();
     document.removeEventListener('keydown', onEsc);
 
     bootAnimating = true;
@@ -1602,7 +1607,29 @@ function iniciarAbertura() {
   overlay.addEventListener('click', iniciarFase2);
   document.addEventListener('keydown', onEsc);
 
-  timerFase2 = setTimeout(iniciarFase2, 1850);
+  // Ato 2: ARGON sobe suavemente e as 14 indústrias entram em cascata
+  agendar(() => {
+    if (fase2Iniciada) return;
+    if (stage) stage.classList.add('show-brands');
+    if (statusEl) statusEl.textContent = 'Conectando indústrias parceiras...';
+    const total = $$('#introBrandsGrid .brand-tile').length || 14;
+    for (let i = 1; i <= total; i++) {
+      agendar(() => {
+        if (fase2Iniciada) return;
+        if (countEl) countEl.textContent = `${String(i).padStart(2, '0')} / ${total}`;
+      }, 150 + (i - 1) * 72);
+    }
+  }, 1260);
+
+  // Onda final de sincronização concluída
+  agendar(() => {
+    if (fase2Iniciada) return;
+    if (stage) stage.classList.add('brands-ready');
+    if (statusEl) statusEl.textContent = '✔ Indústrias conectadas · Abrindo dashboard...';
+  }, 2920);
+
+  // Ato 3: Dissolve para o dashboard ganhando vida
+  agendar(iniciarFase2, 3950);
 }
 
 function toast(msg, ms = 4000) {
