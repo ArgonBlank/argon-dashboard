@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARGON · Painel de Metas e Vendas</title>
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
 </head>
 <body class="intro-lock">
-  <!-- Tela de Abertura ARGON + Indústrias -->
-  <div class="intro-overlay" id="introOverlay" aria-hidden="true">
+  <!-- Hub de Abertura ARGON + 15 Indústrias Clicáveis -->
+  <div class="intro-overlay" id="introOverlay" role="dialog" aria-label="Hub de Indústrias ARGON">
     <div class="intro-grid"></div>
     <div class="intro-orb o1"></div>
     <div class="intro-orb o2"></div>
@@ -38,34 +38,47 @@
       <div class="intro-brands" id="introBrands">
         <div class="intro-brands-head">
           <span class="intro-dot"></span>
-          <span class="intro-brands-lbl">Indústrias Parceiras</span>
+          <span class="intro-brands-lbl" id="introBrandsLbl">Indústrias Parceiras</span>
           <span class="intro-brands-sep">·</span>
-          <span class="intro-brands-count" id="introBrandsCount">00 / 14</span>
+          <span class="intro-brands-count" id="introBrandsCount">00 / 15</span>
         </div>
         <div class="intro-brands-grid" id="introBrandsGrid">
-          <div class="brand-tile" style="--i:0"><div class="brand-plate"><img src="img/industrias/camil.png" alt="Camil" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:1"><div class="brand-plate"><img src="img/industrias/camil-coqueiro.png" alt="Camil Coqueiro" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:2"><div class="brand-plate"><img src="img/industrias/camil-uniao.png" alt="Camil União" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:3"><div class="brand-plate"><img src="img/industrias/predilecta.png" alt="Predilecta" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:4"><div class="brand-plate"><img src="img/industrias/melitta.png" alt="Melitta" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:5"><div class="brand-plate"><img src="img/industrias/magro.png" alt="Magro" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:6"><div class="brand-plate"><img src="img/industrias/mabel.png" alt="Mabel" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:7"><div class="brand-plate"><img src="img/industrias/alianca.png" alt="Nova Aliança" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:8"><div class="brand-plate"><img src="img/industrias/soin-secar.png" alt="Soin Secar" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:9"><div class="brand-plate"><img src="img/industrias/nadir.png" alt="Nadir" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:10"><div class="brand-plate"><img src="img/industrias/dover-roll.png" alt="Dover Roll" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:11"><div class="brand-plate"><img src="img/industrias/pepsico.png" alt="PepsiCo" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:12"><div class="brand-plate"><img src="img/industrias/unilever-hc.png" alt="Unilever Home Care" loading="eager" decoding="sync"></div></div>
-          <div class="brand-tile" style="--i:13"><div class="brand-plate"><img src="img/industrias/unilever-nutrition.png" alt="Unilever Alimentos" loading="eager" decoding="sync"></div></div>
+          <button type="button" class="brand-tile" style="--i:0" data-dep="101" data-nome="Camil"><div class="brand-plate"><img src="img/industrias/camil.png" alt="Camil" loading="eager" decoding="sync"></div><span class="brand-tip">Camil</span></button>
+          <button type="button" class="brand-tile" style="--i:1" data-dep="101" data-nome="Camil Coqueiro"><div class="brand-plate"><img src="img/industrias/camil-coqueiro.png" alt="Camil Coqueiro" loading="eager" decoding="sync"></div><span class="brand-tip">Coqueiro</span></button>
+          <button type="button" class="brand-tile" style="--i:2" data-dep="129" data-nome="Camil União"><div class="brand-plate"><img src="img/industrias/camil-uniao.png" alt="Camil União" loading="eager" decoding="sync"></div><span class="brand-tip">União</span></button>
+          <button type="button" class="brand-tile" style="--i:3" data-dep="62" data-nome="Predilecta"><div class="brand-plate"><img src="img/industrias/predilecta.png" alt="Predilecta" loading="eager" decoding="sync"></div><span class="brand-tip">Predilecta</span></button>
+          <button type="button" class="brand-tile" style="--i:4" data-dep="139" data-nome="Melitta"><div class="brand-plate"><img src="img/industrias/melitta.png" alt="Melitta" loading="eager" decoding="sync"></div><span class="brand-tip">Melitta</span></button>
+          <button type="button" class="brand-tile" style="--i:5" data-dep="143" data-nome="Magro"><div class="brand-plate"><img src="img/industrias/magro.png" alt="Magro" loading="eager" decoding="sync"></div><span class="brand-tip">Magro</span></button>
+          <button type="button" class="brand-tile" style="--i:6" data-dep="109" data-nome="Mabel"><div class="brand-plate"><img src="img/industrias/mabel.png" alt="Mabel" loading="eager" decoding="sync"></div><span class="brand-tip">Mabel</span></button>
+          <button type="button" class="brand-tile" style="--i:7" data-dep="117" data-nome="Nova Aliança"><div class="brand-plate"><img src="img/industrias/alianca.png" alt="Nova Aliança" loading="eager" decoding="sync"></div><span class="brand-tip">Aliança</span></button>
+          <button type="button" class="brand-tile" style="--i:8" data-dep="148" data-nome="Soin Secar"><div class="brand-plate"><img src="img/industrias/soin-secar.png" alt="Soin Secar" loading="eager" decoding="sync"></div><span class="brand-tip">Soin Secar</span></button>
+          <button type="button" class="brand-tile" style="--i:9" data-dep="76" data-nome="Nadir"><div class="brand-plate"><img src="img/industrias/nadir.png" alt="Nadir" loading="eager" decoding="sync"></div><span class="brand-tip">Nadir</span></button>
+          <button type="button" class="brand-tile" style="--i:10" data-dep="118" data-nome="Dover Roll"><div class="brand-plate"><img src="img/industrias/dover-roll.png" alt="Dover Roll" loading="eager" decoding="sync"></div><span class="brand-tip">Dover Roll</span></button>
+          <button type="button" class="brand-tile" style="--i:11" data-dep="40" data-nome="PepsiCo"><div class="brand-plate"><img src="img/industrias/pepsico.png" alt="PepsiCo" loading="eager" decoding="sync"></div><span class="brand-tip">PepsiCo</span></button>
+          <button type="button" class="brand-tile" style="--i:12" data-dep="194" data-nome="Unilever Home Care"><div class="brand-plate"><img src="img/industrias/unilever-hc.png" alt="Unilever Home Care" loading="eager" decoding="sync"></div><span class="brand-tip">Unilever HC</span></button>
+          <button type="button" class="brand-tile" style="--i:13" data-dep="197" data-nome="Unilever Alimentos"><div class="brand-plate"><img src="img/industrias/unilever-nutrition.png" alt="Unilever Alimentos" loading="eager" decoding="sync"></div><span class="brand-tip">Unilever Alim.</span></button>
+          <button type="button" class="brand-tile tile-pinati" style="--i:14" data-dep="172" data-nome="Pinati"><div class="brand-plate"><img src="img/industrias/pinati.png" alt="Pinati" loading="eager" decoding="sync"></div><span class="brand-tip">Pinati</span></button>
         </div>
       </div>
 
-      <div class="intro-foot">
-        <div class="intro-bar"><span class="intro-bar-fill"></span></div>
-        <div class="intro-status" id="introStatus">Inicializando painel comercial...</div>
+      <div class="intro-foot" id="introFoot">
+        <div class="intro-loader" id="introLoader">
+          <div class="intro-bar"><span class="intro-bar-fill"></span></div>
+          <div class="intro-status" id="introStatus">Inicializando painel comercial...</div>
+        </div>
+        <div class="intro-actions" id="introActions">
+          <button type="button" class="btn-hub-geral" id="btnHubGeral">
+            <span class="btn-hub-ico">◈</span>
+            <span class="btn-hub-txt">
+              <strong>Visão Geral Consolidada</strong>
+              <small>Ver total da equipe, metas e todas as indústrias</small>
+            </span>
+            <span class="btn-hub-arr">→</span>
+          </button>
+          <div class="intro-hint">Ou clique em qualquer indústria acima para abrir o painel exclusivo dela</div>
+        </div>
       </div>
     </div>
-    <div class="intro-skip">Clique para pular</div>
   </div>
   <noscript><style>.intro-overlay{display:none!important}body.intro-lock{overflow:auto!important}body.intro-lock *{opacity:1!important;transform:none!important}</style></noscript>
 
@@ -74,7 +87,7 @@
   <div class="bg-glow g2"></div>
 
   <aside class="sidebar" id="sidebar">
-    <div class="brand">
+    <div class="brand brand-click" id="btnBrandHub" title="Voltar ao Hub de Indústrias">
       <svg viewBox="0 0 32 32" class="brand-mark"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><path d="M16 3 29 28H3Z" fill="none" stroke="url(#lg)" stroke-width="2.6" stroke-linejoin="round"/><circle cx="16" cy="19" r="3" fill="url(#lg)"/></svg>
       <div>
         <div class="brand-name">ARGON</div>
@@ -87,6 +100,8 @@
       <div class="sup-badge-n" id="supNomeSide">Supervisor Roberto</div>
       <div class="sup-badge-m" id="supCodSide">Sup. 342 · RCA 133</div>
     </div>
+
+    <button type="button" class="nav-hub" id="btnSideHub"><span class="ico">⊞</span> Hub de Indústrias</button>
 
     <nav class="nav">
       <a href="#geral" class="nav-item active" data-page="geral"><span class="ico">◈</span> Visão Geral</a>
@@ -113,6 +128,8 @@
         </div>
       </div>
       <div class="top-right">
+        <button type="button" class="chip chip-geral" id="btnTopGeral" title="Ver o número geral consolidado da equipe" style="display:none">◈ Visão Geral</button>
+        <button type="button" class="chip chip-hub" id="btnTopHub" title="Voltar para a tela de escolha de indústrias">⊞ Indústrias</button>
         <button class="chip chip-online" id="btnShare" title="Clique para copiar o link da internet" style="display:none"><span class="pulse"></span> <span id="txtOnline">Online 24h · Copiar link</span></button>
         <div class="clock" id="clock">--:--</div>
       </div>
@@ -180,8 +197,15 @@
       <div class="rca-pills" id="pillsInd"></div>
 
       <div class="detail-h" style="margin-bottom:14px">
-        <h2 id="indNome">Indústria</h2>
-        <span class="tag" id="indSubTag">Meta &amp; Desempenho</span>
+        <div class="ind-title-row">
+          <span class="ind-logo-badge" id="indLogoBadge" style="display:none"><img id="indLogoImg" alt=""></span>
+          <h2 id="indNome">Indústria</h2>
+        </div>
+        <div class="ind-actions">
+          <span class="tag" id="indSubTag">Meta &amp; Desempenho</span>
+          <button type="button" class="btn-mini-hub" id="btnIndHub">⊞ Trocar Indústria</button>
+          <button type="button" class="btn-mini-geral" id="btnIndGeral">◈ Ver Geral</button>
+        </div>
       </div>
       <div class="kpis" id="kpiInd"></div>
 
@@ -390,6 +414,6 @@
 
   <script src="lib/echarts.min.js"></script>
   <script src="data/dados.js"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>
