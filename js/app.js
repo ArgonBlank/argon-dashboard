@@ -19,7 +19,11 @@ const MES_CURTO = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', '
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-const nf = (v, d = 0) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => {
+  if (v == null || isNaN(v)) return '—';
+  const dig = (typeof d === 'number' && isFinite(d)) ? Math.max(0, Math.min(20, Math.trunc(d))) : 0;
+  return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: dig, maximumFractionDigits: dig });
+};
 const brl = v => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const brl2 = v => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const brlC = v => {
@@ -1488,18 +1492,27 @@ function animarNumeroKpi(el, delayMs, durMs = 920) {
   if (!isFinite(target) || target === 0) return;
 
   el.textContent = prefix + nf(0, dec) + suffix;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (el.isConnected) el.textContent = txt;
+  };
   setTimeout(() => {
-    if (!el.isConnected) return;
-    const t0 = performance.now();
+    if (!el.isConnected || done) return;
+    let t0 = null;
     const step = now => {
-      if (!el.isConnected) return;
-      const p = Math.min(1, (now - t0) / durMs);
+      if (!el.isConnected || done) return;
+      if (t0 === null) t0 = now;
+      const p = Math.max(0, Math.min(1, (now - t0) / durMs));
       const ease = 1 - Math.pow(1 - p, 4);
-      el.textContent = p >= 1 ? txt : (prefix + nf(target * ease, dec) + suffix);
-      if (p < 1) requestAnimationFrame(step);
+      if (p >= 1) { finish(); return; }
+      el.textContent = prefix + nf(target * ease, dec) + suffix;
+      requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }, delayMs);
+  setTimeout(finish, delayMs + durMs + 80);
 }
 
 function prepararAnimacaoDashboard() {
@@ -1568,8 +1581,12 @@ function iniciarAbertura() {
     document.removeEventListener('keydown', onEsc);
 
     bootAnimating = true;
-    irPara(location.hash.slice(1) || paginaInicial);
-    prepararAnimacaoDashboard();
+    try {
+      irPara(location.hash.slice(1) || paginaInicial);
+      prepararAnimacaoDashboard();
+    } catch (err) {
+      console.error('Erro ao renderizar dashboard:', err);
+    }
 
     overlay.classList.add('out');
     document.body.classList.remove('intro-lock');
@@ -1596,5 +1613,12 @@ function toast(msg, ms = 4000) {
   t._h = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-init();
+try {
+  init();
+} catch (err) {
+  console.error('Erro na inicialização:', err);
+  document.body.classList.remove('intro-lock', 'intro-reveal');
+  const ov = document.getElementById('introOverlay');
+  if (ov) ov.remove();
+}
 })();
