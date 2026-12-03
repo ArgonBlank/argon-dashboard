@@ -4,35 +4,68 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARGON · Painel de Metas e Vendas</title>
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=5">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
 </head>
 <body class="intro-lock">
-  <!-- Tela de Abertura ARGON -->
+  <!-- Tela de Abertura ARGON + Indústrias -->
   <div class="intro-overlay" id="introOverlay" aria-hidden="true">
     <div class="intro-grid"></div>
     <div class="intro-orb o1"></div>
     <div class="intro-orb o2"></div>
-    <div class="intro-stage">
-      <div class="intro-logo-wrap">
-        <div class="intro-ring"></div>
-        <svg viewBox="0 0 32 32" class="intro-mark" aria-hidden="true">
-          <defs>
-            <linearGradient id="introLg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#22d3ee"/>
-              <stop offset="0.55" stop-color="#818cf8"/>
-              <stop offset="1" stop-color="#c084fc"/>
-            </linearGradient>
-          </defs>
-          <path class="intro-tri" pathLength="100" d="M16 3 29 28H3Z" fill="none" stroke="url(#introLg)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
-          <circle class="intro-core" cx="16" cy="19" r="3" fill="url(#introLg)"/>
-        </svg>
+    <div class="intro-stage" id="introStage">
+      <div class="intro-hero">
+        <div class="intro-logo-wrap">
+          <div class="intro-ring"></div>
+          <div class="intro-ring r2"></div>
+          <svg viewBox="0 0 32 32" class="intro-mark" aria-hidden="true">
+            <defs>
+              <linearGradient id="introLg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#22d3ee"/>
+                <stop offset="0.55" stop-color="#818cf8"/>
+                <stop offset="1" stop-color="#c084fc"/>
+              </linearGradient>
+            </defs>
+            <path class="intro-tri" pathLength="100" d="M16 3 29 28H3Z" fill="none" stroke="url(#introLg)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle class="intro-core" cx="16" cy="19" r="3" fill="url(#introLg)"/>
+          </svg>
+        </div>
+        <div class="intro-title">ARGON</div>
+        <div class="intro-divider"></div>
+        <div class="intro-sub">Inteligência Comercial</div>
       </div>
-      <div class="intro-title">ARGON</div>
-      <div class="intro-divider"></div>
-      <div class="intro-sub">Inteligência Comercial</div>
-      <div class="intro-bar"><span class="intro-bar-fill"></span></div>
+
+      <div class="intro-brands" id="introBrands">
+        <div class="intro-brands-head">
+          <span class="intro-dot"></span>
+          <span class="intro-brands-lbl">Indústrias Parceiras</span>
+          <span class="intro-brands-sep">·</span>
+          <span class="intro-brands-count" id="introBrandsCount">00 / 14</span>
+        </div>
+        <div class="intro-brands-grid" id="introBrandsGrid">
+          <div class="brand-tile" style="--i:0"><div class="brand-plate"><img src="img/industrias/camil.png" alt="Camil" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:1"><div class="brand-plate"><img src="img/industrias/camil-coqueiro.png" alt="Camil Coqueiro" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:2"><div class="brand-plate"><img src="img/industrias/camil-uniao.png" alt="Camil União" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:3"><div class="brand-plate"><img src="img/industrias/predilecta.png" alt="Predilecta" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:4"><div class="brand-plate"><img src="img/industrias/melitta.png" alt="Melitta" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:5"><div class="brand-plate"><img src="img/industrias/magro.png" alt="Magro" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:6"><div class="brand-plate"><img src="img/industrias/mabel.png" alt="Mabel" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:7"><div class="brand-plate"><img src="img/industrias/alianca.png" alt="Nova Aliança" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:8"><div class="brand-plate"><img src="img/industrias/soin-secar.png" alt="Soin Secar" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:9"><div class="brand-plate"><img src="img/industrias/nadir.png" alt="Nadir" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:10"><div class="brand-plate"><img src="img/industrias/dover-roll.png" alt="Dover Roll" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:11"><div class="brand-plate"><img src="img/industrias/pepsico.png" alt="PepsiCo" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:12"><div class="brand-plate"><img src="img/industrias/unilever-hc.png" alt="Unilever Home Care" loading="eager" decoding="sync"></div></div>
+          <div class="brand-tile" style="--i:13"><div class="brand-plate"><img src="img/industrias/unilever-nutrition.png" alt="Unilever Alimentos" loading="eager" decoding="sync"></div></div>
+        </div>
+      </div>
+
+      <div class="intro-foot">
+        <div class="intro-bar"><span class="intro-bar-fill"></span></div>
+        <div class="intro-status" id="introStatus">Inicializando painel comercial...</div>
+      </div>
     </div>
+    <div class="intro-skip">Clique para pular</div>
   </div>
   <noscript><style>.intro-overlay{display:none!important}body.intro-lock{overflow:auto!important}body.intro-lock *{opacity:1!important;transform:none!important}</style></noscript>
 
@@ -357,6 +390,6 @@
 
   <script src="lib/echarts.min.js"></script>
   <script src="data/dados.js"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>
