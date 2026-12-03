@@ -89,6 +89,24 @@ const depNaMeta = cod => !!IND_MAP[cod] || !!(DEP_MAP[cod] && DEP_MAP[cod].naMet
 const nomeRca = cod => VEND_MAP[cod] ? VEND_MAP[cod].nome : `RCA ${cod}`;
 const isSupRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehSupervisorRca) || cod === SUP.rcaCod;
 
+const LOGO_POR_DEP = {
+  '101': { src: 'img/industrias/camil-coqueiro.png', alt: 'Camil Coqueiro' },
+  '129': { src: 'img/industrias/camil-uniao.png', alt: 'Camil União' },
+  '62':  { src: 'img/industrias/predilecta.png', alt: 'Predilecta' },
+  '139': { src: 'img/industrias/melitta.png', alt: 'Melitta' },
+  '143': { src: 'img/industrias/magro.png', alt: 'Magro' },
+  '109': { src: 'img/industrias/mabel.png', alt: 'Mabel' },
+  '117': { src: 'img/industrias/alianca.png', alt: 'Nova Aliança' },
+  '148': { src: 'img/industrias/soin-secar.png', alt: 'Soin Secar' },
+  '76':  { src: 'img/industrias/nadir.png', alt: 'Nadir' },
+  '118': { src: 'img/industrias/dover-roll.png', alt: 'Dover Roll' },
+  '40':  { src: 'img/industrias/pepsico.png', alt: 'PepsiCo' },
+  '149': { src: 'img/industrias/pepsico.png', alt: 'PepsiCo' },
+  '194': { src: 'img/industrias/unilever-hc.png', alt: 'Unilever Home Care' },
+  '197': { src: 'img/industrias/unilever-nutrition.png', alt: 'Unilever Alimentos' },
+  '172': { src: 'img/industrias/pinati.png', alt: 'Pinati', cls: 'badge-pinati' }
+};
+
 /* ---------------- estado global ---------------- */
 const state = {
   pagina: 'geral',
@@ -522,9 +540,14 @@ function renderIndustrias() {
   if (!per) return;
   const agg = agregaPeriodo(per);
 
+  // Garantir que departamento selecionado explicitamente (ex: clicado no Hub) exista mesmo com 0 no período
+  if (state.escopo === 'todos' && state.indSel && !agg.porDep[state.indSel] && DEP_MAP[state.indSel]) {
+    agg.porDep[state.indSel] = { cod: state.indSel, nome: nomeDep(state.indSel), naMeta: depNaMeta(state.indSel), meta: 0, metaPosDia: 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0, posFat: 0, posPed: 0, mixFat: 0, diasFat: 0, mediaPosDia: 0, pctMeta: null };
+  }
+
   // Lista de departamentos disponíveis
   const deps = Object.values(agg.porDep)
-    .filter(d => d.naMeta || (state.escopo === 'todos' && (d.fat > 0 || d.ped > 0)))
+    .filter(d => d.naMeta || (state.escopo === 'todos' && (d.fat > 0 || d.ped > 0 || d.cod === state.indSel)))
     .sort((a, b) => (b.naMeta - a.naMeta) || (b.meta - a.meta) || (b.fat - a.fat));
 
   if (!state.indSel || !deps.some(d => d.cod === state.indSel)) {
@@ -559,6 +582,20 @@ function renderDetalheIndustria(per, agg) {
   if (!d) return;
   const indMeta = IND_MAP[cod];
   const depMeta = DEP_MAP[cod] || {};
+
+  const logoBadge = $('#indLogoBadge');
+  const logoImg = $('#indLogoImg');
+  const logoInfo = LOGO_POR_DEP[cod];
+  if (logoBadge && logoImg) {
+    if (logoInfo) {
+      logoImg.src = logoInfo.src;
+      logoImg.alt = logoInfo.alt || d.nome;
+      logoBadge.className = 'ind-logo-badge' + (logoInfo.cls ? ' ' + logoInfo.cls : '');
+      logoBadge.style.display = 'inline-flex';
+    } else {
+      logoBadge.style.display = 'none';
+    }
+  }
 
   $('#indNome').innerHTML = `${esc(d.nome)} <small>Dep. ${cod} · ${nf(depMeta.totalSecoes || 0)} seções · ${nf(depMeta.produtosComEstoque || 0)} produtos c/ estoque (${nf(depMeta.totalProdutos || 0)} cadastrados)</small>`;
   $('#indSubTag').textContent = d.naMeta ? `Meta Supervisor: ${brl(d.meta)} · Positivação Diária: ${d.metaPosDia}/dia` : 'Departamento extra (fora da planilha de metas)';
@@ -1352,6 +1389,8 @@ function irPara(p) {
   $('#pageTitle').textContent = PAGINAS[p][0];
   $('#pageSub').textContent = PAGINAS[p][1];
   $('#sidebar').classList.remove('open');
+  const btnTopGeral = $('#btnTopGeral');
+  if (btnTopGeral) btnTopGeral.style.display = p === 'geral' ? 'none' : 'inline-flex';
   renderPaginaAtual();
 }
 
@@ -1551,43 +1590,129 @@ function prepararAnimacaoDashboard() {
   });
 }
 
+function setEscopoUI(v) {
+  state.escopo = v;
+  $$('#segEscopo button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+}
+
+function preencherTooltipsHub() {
+  const per = getPer();
+  if (!per) return;
+  const fatPorDep = {};
+  (per.rcaDep || []).forEach(r => {
+    if (!rcaPermitido(r.rca)) return;
+    fatPorDep[r.dep] = (fatPorDep[r.dep] || 0) + (r.fat || 0);
+  });
+  $$('#introBrandsGrid .brand-tile').forEach(btn => {
+    const dep = btn.dataset.dep;
+    const nome = btn.dataset.nome || nomeDep(dep);
+    const tip = btn.querySelector('.brand-tip');
+    if (!tip) return;
+    const fat = fatPorDep[dep] || 0;
+    tip.innerHTML = fat > 0 ? `${esc(nome)} · <b>${brlC(fat)}</b>` : esc(nome);
+  });
+}
+
+let hubJaEntrou = false;
+let hubAtivo = true;
+
+function abrirHubIndustrias() {
+  const overlay = $('#introOverlay');
+  const stage = $('#introStage');
+  if (!overlay || !stage) return;
+  $('#sidebar').classList.remove('open');
+  preencherTooltipsHub();
+
+  const total = $$('#introBrandsGrid .brand-tile').length || 15;
+  const countEl = $('#introBrandsCount');
+  const lblEl = $('#introBrandsLbl');
+  if (lblEl) lblEl.textContent = 'Selecione uma Indústria';
+  if (countEl) countEl.textContent = `${total} marcas`;
+
+  stage.classList.add('show-brands', 'brands-ready', 'hub-interactive');
+  overlay.classList.add('hub-reopen');
+  overlay.classList.remove('hidden');
+  overlay.style.display = 'flex';
+  // Forçar reflow para animar a reabertura
+  void overlay.offsetWidth;
+  overlay.classList.remove('out');
+  document.body.classList.add('intro-lock');
+  hubAtivo = true;
+}
+
 function iniciarAbertura() {
   const overlay = $('#introOverlay');
   const stage = $('#introStage');
   const countEl = $('#introBrandsCount');
+  const lblEl = $('#introBrandsLbl');
   const statusEl = $('#introStatus');
+  const btnGeral = $('#btnHubGeral');
   const paginaInicial = location.hash.slice(1) || 'geral';
   const reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (!overlay || reduzido) {
+  // Botões do dashboard para voltar ao Hub ou ir direto para Visão Geral
+  const irParaGeral = () => {
+    setEscopoUI('meta');
+    if (location.hash !== '#geral') history.replaceState(null, '', '#geral');
+    irPara('geral');
+  };
+  ['#btnTopHub', '#btnSideHub', '#btnBrandHub', '#btnIndHub'].forEach(sel => {
+    const b = $(sel);
+    if (b) b.addEventListener('click', abrirHubIndustrias);
+  });
+  ['#btnTopGeral', '#btnIndGeral'].forEach(sel => {
+    const b = $(sel);
+    if (b) b.addEventListener('click', irParaGeral);
+  });
+
+  if (!overlay) {
     document.body.classList.remove('intro-lock', 'intro-reveal');
-    if (overlay) overlay.remove();
     irPara(paginaInicial);
     return;
   }
 
-  let fase2Iniciada = false;
+  preencherTooltipsHub();
+
   const timers = [];
   const agendar = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
   const limparTimers = () => { while (timers.length) clearTimeout(timers.pop()); };
+  let revealTimer = null;
 
-  const finalizarIntro = () => {
+  const finalizarReveal = () => {
     bootAnimating = false;
     document.body.classList.remove('intro-reveal', 'intro-lock');
     $$('.kpi-prog-fill').forEach(f => { f.style.transition = ''; });
-    if (overlay && overlay.parentNode) overlay.remove();
     requestAnimationFrame(() => Object.values(charts).forEach(c => c.resize()));
   };
 
-  const iniciarFase2 = () => {
-    if (fase2Iniciada) return;
-    fase2Iniciada = true;
+  const ativarHubInterativo = () => {
     limparTimers();
-    document.removeEventListener('keydown', onEsc);
+    const total = $$('#introBrandsGrid .brand-tile').length || 15;
+    if (stage) stage.classList.add('show-brands', 'brands-ready', 'hub-interactive');
+    if (lblEl) lblEl.textContent = 'Selecione uma Indústria';
+    if (countEl) countEl.textContent = `${total} marcas`;
+    if (statusEl) statusEl.textContent = '✔ Tudo pronto';
+  };
+
+  const entrarNoDashboard = ({ pagina = 'geral', dep = null } = {}) => {
+    limparTimers();
+    clearTimeout(revealTimer);
+    hubAtivo = false;
+    hubJaEntrou = true;
+
+    if (pagina === 'industrias' && dep) {
+      setEscopoUI(depNaMeta(dep) ? 'meta' : 'todos');
+      state.indSel = dep;
+    } else if (pagina === 'geral') {
+      setEscopoUI('meta');
+    }
+
+    const alvoHash = '#' + pagina;
+    if (location.hash !== alvoHash) history.replaceState(null, '', alvoHash);
 
     bootAnimating = true;
     try {
-      irPara(location.hash.slice(1) || paginaInicial);
+      irPara(pagina);
       prepararAnimacaoDashboard();
     } catch (err) {
       console.error('Erro ao renderizar dashboard:', err);
@@ -1595,41 +1720,85 @@ function iniciarAbertura() {
 
     overlay.classList.add('out');
     document.body.classList.remove('intro-lock');
+    document.body.classList.remove('intro-reveal');
+    void document.body.offsetWidth;
     document.body.classList.add('intro-reveal');
 
     setTimeout(() => {
-      if (overlay && overlay.parentNode) overlay.style.display = 'none';
-    }, 580);
-    setTimeout(finalizarIntro, 1950);
+      if (!hubAtivo && overlay) {
+        overlay.classList.add('hidden');
+        overlay.style.display = 'none';
+      }
+    }, 520);
+    revealTimer = setTimeout(finalizarReveal, 1950);
   };
 
-  const onEsc = e => { if (e.key === 'Escape') iniciarFase2(); };
-  overlay.addEventListener('click', iniciarFase2);
-  document.addEventListener('keydown', onEsc);
+  // Cliques nas 15 logos das indústrias
+  $$('#introBrandsGrid .brand-tile').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const dep = btn.dataset.dep;
+      entrarNoDashboard({ pagina: 'industrias', dep });
+    });
+  });
 
-  // Ato 2: ARGON sobe suavemente e as 14 indústrias entram em cascata
+  // Clique no botão Visão Geral Consolidada
+  if (btnGeral) {
+    btnGeral.addEventListener('click', e => {
+      e.stopPropagation();
+      entrarNoDashboard({ pagina: 'geral' });
+    });
+  }
+
+  // Tecla ESC: durante abertura pula direto pro Hub pronto; se reaberto, volta pro painel
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !hubAtivo) return;
+    if (stage && !stage.classList.contains('hub-interactive')) {
+      ativarHubInterativo();
+    } else if (hubJaEntrou) {
+      hubAtivo = false;
+      overlay.classList.add('out');
+      document.body.classList.remove('intro-lock');
+      setTimeout(() => {
+        if (!hubAtivo && overlay) {
+          overlay.classList.add('hidden');
+          overlay.style.display = 'none';
+        }
+      }, 520);
+    }
+  });
+
+  if (reduzido) {
+    ativarHubInterativo();
+    return;
+  }
+
+  // Ato 2: ARGON sobe suavemente e as 15 indústrias entram em cascata
   agendar(() => {
-    if (fase2Iniciada) return;
+    if (!hubAtivo) return;
     if (stage) stage.classList.add('show-brands');
     if (statusEl) statusEl.textContent = 'Conectando indústrias parceiras...';
-    const total = $$('#introBrandsGrid .brand-tile').length || 14;
+    const total = $$('#introBrandsGrid .brand-tile').length || 15;
     for (let i = 1; i <= total; i++) {
       agendar(() => {
-        if (fase2Iniciada) return;
+        if (!hubAtivo) return;
         if (countEl) countEl.textContent = `${String(i).padStart(2, '0')} / ${total}`;
-      }, 150 + (i - 1) * 72);
+      }, 130 + (i - 1) * 62);
     }
-  }, 1260);
+  }, 1150);
 
-  // Onda final de sincronização concluída
+  // Onda final de energia pelas 15 logos
   agendar(() => {
-    if (fase2Iniciada) return;
+    if (!hubAtivo) return;
     if (stage) stage.classList.add('brands-ready');
-    if (statusEl) statusEl.textContent = '✔ Indústrias conectadas · Abrindo dashboard...';
-  }, 2920);
+    if (statusEl) statusEl.textContent = '✔ 15 indústrias prontas para consulta';
+  }, 2620);
 
-  // Ato 3: Dissolve para o dashboard ganhando vida
-  agendar(iniciarFase2, 3950);
+  // Hub pronto e interativo: revela o botão Visão Geral Consolidada e aguarda escolha
+  agendar(() => {
+    if (!hubAtivo) return;
+    ativarHubInterativo();
+  }, 3220);
 }
 
 function toast(msg, ms = 4000) {
