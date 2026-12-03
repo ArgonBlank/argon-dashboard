@@ -116,6 +116,7 @@ function globalSetKey() {
 }
 
 /* ---------------- ECharts ---------------- */
+let bootAnimating = false;
 const charts = {};
 const BASE = {
   backgroundColor: 'transparent',
@@ -153,7 +154,12 @@ function chart(id, opt) {
     c = echarts.init(el, null, { renderer: 'canvas' });
     charts[id] = c;
   }
-  c.setOption({ ...BASE, ...opt, tooltip: { ...BASE.tooltip, ...(opt.tooltip || {}) } }, true);
+  const bootOpt = bootAnimating ? {
+    animationDuration: 1120,
+    animationEasing: 'cubicOut',
+    animationDelay: idx => 220 + Math.min(idx * 35, 420)
+  } : {};
+  c.setOption({ ...BASE, ...bootOpt, ...opt, tooltip: { ...BASE.tooltip, ...(opt.tooltip || {}) } }, true);
   return c;
 }
 window.addEventListener('resize', () => Object.values(charts).forEach(c => c.resize()));
@@ -357,7 +363,11 @@ function renderGeral() {
       title: { offsetCenter: [0, '38%'], color: '#9fb3c8', fontSize: 12 },
       detail: {
         valueAnimation: true, offsetCenter: [0, '-2%'], fontSize: 36, fontWeight: 700, color: '#e6eefb',
-        formatter: () => nf(pctVal, 1) + '%'
+        formatter: v => {
+          const cap = Math.min(120, pctVal);
+          const real = cap > 0 ? (v / cap) * pctVal : 0;
+          return nf(real, 1) + '%';
+        }
       },
       data: [{ value: Math.min(120, pctVal), name: `${brlC(agg.fat)} / ${brlC(agg.metaTotal)}` }]
     }]
@@ -1463,7 +1473,119 @@ function init() {
   });
 
   if (!PERIODOS.length) toast('Nenhum dado carregado. Rode o <b>atualizar-dados.ps1</b>.', 8000);
-  irPara(location.hash.slice(1) || 'geral');
+  iniciarAbertura();
+}
+
+/* ---------------- animação de abertura (Splash + Dashboard) ---------------- */
+function animarNumeroKpi(el, delayMs, durMs = 920) {
+  const txt = (el.textContent || '').trim();
+  const m = txt.match(/^(.*?)([-]?\d[\d.]*(?:,\d+)?)(.*)$/);
+  if (!m) return;
+  const prefix = m[1], numStr = m[2], suffix = m[3];
+  const decMatch = numStr.match(/,(\d+)$/);
+  const dec = decMatch ? decMatch[1].length : 0;
+  const target = parseFloat(numStr.replace(/\./g, '').replace(',', '.'));
+  if (!isFinite(target) || target === 0) return;
+
+  el.textContent = prefix + nf(0, dec) + suffix;
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    const t0 = performance.now();
+    const step = now => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, (now - t0) / durMs);
+      const ease = 1 - Math.pow(1 - p, 4);
+      el.textContent = p >= 1 ? txt : (prefix + nf(target * ease, dec) + suffix);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, delayMs);
+}
+
+function prepararAnimacaoDashboard() {
+  const active = $('.page.active');
+  if (!active) return;
+
+  [...active.querySelectorAll('.rca-selector-bar, .rca-pills, .sub-tabs, .detail-h')].forEach((el, i) => {
+    el.style.setProperty('--d', `${(0.16 + i * 0.05).toFixed(2)}s`);
+  });
+
+  [...active.querySelectorAll('.kpi')].forEach((kpi, i) => {
+    const delay = 0.18 + i * 0.065;
+    kpi.style.setProperty('--d', `${delay.toFixed(3)}s`);
+    const valEl = kpi.querySelector('.kpi-v');
+    if (valEl) animarNumeroKpi(valEl, Math.round(delay * 1000), 920);
+    const fill = kpi.querySelector('.kpi-prog-fill');
+    if (fill) {
+      const targetW = fill.style.width;
+      fill.style.transition = 'none';
+      fill.style.width = '0%';
+      setTimeout(() => {
+        fill.style.transition = 'width .95s cubic-bezier(.22,1,.36,1)';
+        fill.style.width = targetW;
+      }, Math.round((delay + 0.14) * 1000));
+    }
+  });
+
+  [...active.querySelectorAll('.card')].forEach((card, i) => {
+    card.style.setProperty('--d', `${(0.36 + i * 0.095).toFixed(3)}s`);
+  });
+
+  [...active.querySelectorAll('.table-wrap')].forEach(tw => {
+    [...tw.querySelectorAll('tbody tr')].slice(0, 14).forEach((tr, i) => {
+      tr.style.setProperty('--rd', `${(0.58 + i * 0.028).toFixed(3)}s`);
+    });
+  });
+}
+
+function iniciarAbertura() {
+  const overlay = $('#introOverlay');
+  const paginaInicial = location.hash.slice(1) || 'geral';
+  const reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (!overlay || reduzido) {
+    document.body.classList.remove('intro-lock', 'intro-reveal');
+    if (overlay) overlay.remove();
+    irPara(paginaInicial);
+    return;
+  }
+
+  let fase2Iniciada = false;
+  let timerFase2 = null;
+
+  const finalizarIntro = () => {
+    bootAnimating = false;
+    document.body.classList.remove('intro-reveal', 'intro-lock');
+    $$('.kpi-prog-fill').forEach(f => { f.style.transition = ''; });
+    if (overlay && overlay.parentNode) overlay.remove();
+    requestAnimationFrame(() => Object.values(charts).forEach(c => c.resize()));
+  };
+
+  const iniciarFase2 = () => {
+    if (fase2Iniciada) return;
+    fase2Iniciada = true;
+    clearTimeout(timerFase2);
+    document.removeEventListener('keydown', onEsc);
+
+    bootAnimating = true;
+    irPara(location.hash.slice(1) || paginaInicial);
+    prepararAnimacaoDashboard();
+
+    overlay.classList.add('out');
+    document.body.classList.remove('intro-lock');
+    document.body.classList.add('intro-reveal');
+
+    setTimeout(() => {
+      if (overlay && overlay.parentNode) overlay.style.display = 'none';
+    }, 580);
+    setTimeout(finalizarIntro, 1950);
+  };
+
+  const onEsc = e => { if (e.key === 'Escape') iniciarFase2(); };
+  overlay.addEventListener('click', iniciarFase2);
+  document.addEventListener('keydown', onEsc);
+
+  timerFase2 = setTimeout(iniciarFase2, 1850);
 }
 
 function toast(msg, ms = 4000) {
