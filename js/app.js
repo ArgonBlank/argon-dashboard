@@ -88,6 +88,7 @@ const nomeDep = cod => {
 const depNaMeta = cod => !!IND_MAP[cod] || !!(DEP_MAP[cod] && DEP_MAP[cod].naMeta);
 const nomeRca = cod => VEND_MAP[cod] ? VEND_MAP[cod].nome : `RCA ${cod}`;
 const isSupRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehSupervisorRca) || cod === SUP.rcaCod;
+const isExtRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehExterno);
 
 const LOGO_POR_DEP = {
   '101': { src: 'img/industrias/camil-coqueiro.png', alt: 'Camil Coqueiro' },
@@ -114,7 +115,7 @@ const state = {
   escopo: 'meta',      // 'meta' | 'todos'
   comSupRca: true,     // incluir RCA 133
   indSel: IND_LISTA[0]?.cod || null,
-  rcaSel: VEND_LISTA[0]?.cod || null,
+  rcaSel: (VEND_LISTA.find(v => !v.ehExterno) || VEND_LISTA[0])?.cod || null,
   opTab: 'status'
 };
 
@@ -128,6 +129,7 @@ function getPerAnt(pk = state.periodo) {
   return D.periodos && D.periodos[ant] ? D.periodos[ant] : null;
 }
 function rcaPermitido(rca) {
+  if (isExtRca(rca)) return false;
   return state.comSupRca || !isSupRca(rca);
 }
 function depPermitido(dep) {
@@ -303,11 +305,38 @@ function agregaPeriodo(per) {
   const gSet = (per.globalSets && per.globalSets[globalSetKey()]) || {};
   const metaTotal = SUP.metaTotal || IND_LISTA.reduce((s, i) => s + (i.metaTotal || 0), 0);
 
+  // RCAs externos (ex: Túlio 809) — agregados de forma 100% isolada, SEM somar nos totais da equipe/Roberto
+  const porRcaExterno = {};
+  VEND_LISTA.filter(v => v.ehExterno).forEach(v => {
+    porRcaExterno[v.cod] = { cod: v.cod, nome: v.nome, ehSup: false, ehExt: true, meta: 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
+  });
+  (per.rcaDep || []).filter(r => isExtRca(r.rca) && depPermitido(r.dep)).forEach(r => {
+    const rv = porRcaExterno[r.rca];
+    if (rv) {
+      rv.fat += r.fat; rv.bon += r.bon; rv.ped += r.ped; rv.dev += r.dev; rv.pesoFat += r.pesoFat; rv.qtdFat += r.qtdFat;
+    }
+  });
+  const abertoExt = {};
+  (D.statusPedidos || []).filter(s => isExtRca(s.rca) && (state.escopo === 'todos' || s.temMetaDep)).forEach(s => {
+    abertoExt[s.rca] = (abertoExt[s.rca] || 0) + (s.valor || 0);
+  });
+  Object.values(porRcaExterno).forEach(rv => {
+    const rs = rcaSets[rv.cod] || {};
+    rv.posFat = rs.posFat || 0;
+    rv.posPed = rs.posPed || 0;
+    rv.mixFat = rs.mixFat || 0;
+    rv.diasFat = rs.diasFat || 0;
+    rv.mediaPosDia = rs.mediaPosFatDia || 0;
+    rv.ticket = rv.posFat > 0 ? rv.fat / rv.posFat : 0;
+    rv.aberto = abertoExt[rv.cod] || 0;
+    rv.pctMeta = null;
+  });
+
   return {
     fat, bon, ped, dev, liq: fat - dev, pesoFat, qtdFat, metaTotal,
     pctMeta: metaTotal > 0 ? fat / metaTotal : null,
     pctPedMeta: metaTotal > 0 ? ped / metaTotal : null,
-    gSet, porDep, porRca, statusList
+    gSet, porDep, porRca, porRcaExterno, statusList
   };
 }
 
@@ -778,7 +807,7 @@ function renderTabelaProdsIndustria() {
 }
 
 function renderHeatmapRcaInd(per) {
-  const vends = VEND_LISTA.filter(v => !v.ehSupervisorRca);
+  const vends = VEND_LISTA.filter(v => !v.ehSupervisorRca && !v.ehExterno);
   const inds = IND_LISTA;
   const hd = [];
   vends.forEach((v, yi) => {
@@ -823,7 +852,9 @@ function renderVendedores() {
   const per = getPer();
   if (!per) return;
   const agg = agregaPeriodo(per);
-  const lista = Object.values(agg.porRca).sort((a, b) => b.fat - a.fat);
+  const listaEquipe = Object.values(agg.porRca).sort((a, b) => b.fat - a.fat);
+  const listaExt = Object.values(agg.porRcaExterno || {}).sort((a, b) => b.fat - a.fat);
+  const lista = [...listaEquipe, ...listaExt];
   const busca = ($('#buscaRca').value || '').trim().toLowerCase();
   const vis = lista.filter(o => o.nome.toLowerCase().includes(busca) || o.cod.includes(busca));
 
@@ -833,23 +864,29 @@ function renderVendedores() {
 
   // Dropdown
   const sel = $('#selRca');
-  sel.innerHTML = lista.map((o, i) =>
-    `<option value="${o.cod}">#${i + 1} · ${o.nome} (${o.cod}) — ${brlC(o.fat)}${o.pctMeta != null ? ` · ${nf(o.pctMeta * 100, 1)}%` : ' · Sup.'}</option>`
-  ).join('');
+  sel.innerHTML = lista.map(o => {
+    if (o.ehExt) {
+      return `<option value="${o.cod}">EXT · ${o.nome} (${o.cod}) — ${brlC(o.fat)} · Não soma p/ Roberto</option>`;
+    }
+    const rk = listaEquipe.indexOf(o) + 1;
+    return `<option value="${o.cod}">#${rk} · ${o.nome} (${o.cod}) — ${brlC(o.fat)}${o.pctMeta != null ? ` · ${nf(o.pctMeta * 100, 1)}%` : ' · Sup.'}</option>`;
+  }).join('');
   if (state.rcaSel) sel.value = state.rcaSel;
 
   // Pills
   $('#pillsRca').innerHTML = lista.map(o => {
-    const tag = o.ehSup
-      ? `<span class="pct-pill" style="background:rgba(167,139,250,.22);color:#c4b5fd">Sup. ${o.cod}</span>`
-      : `<span class="pct-pill" style="background:${alpha(corMeta(o.pctMeta), .18)};color:${corMeta(o.pctMeta)}">${nf(o.pctMeta * 100, 0)}%</span>`;
+    const tag = o.ehExt
+      ? `<span class="pct-pill" style="background:rgba(251,191,36,.18);color:#fbbf24">Não soma 342</span>`
+      : o.ehSup
+        ? `<span class="pct-pill" style="background:rgba(167,139,250,.22);color:#c4b5fd">Sup. ${o.cod}</span>`
+        : `<span class="pct-pill" style="background:${alpha(corMeta(o.pctMeta), .18)};color:${corMeta(o.pctMeta)}">${nf(o.pctMeta * 100, 0)}%</span>`;
     return `<button class="rca-pill ${o.cod === state.rcaSel ? 'on' : ''}" data-rca="${o.cod}"><span>${esc(o.nome)}</span><span class="cod">${o.cod}</span>${tag}</button>`;
   }).join('');
   $$('#pillsRca button[data-rca]').forEach(b => b.addEventListener('click', () => selecionarRca(b.dataset.rca)));
 
   // Ranking table
   const tbRows = vis.map(o => ({
-    _cod: o.cod, _sel: o.cod === state.rcaSel, _rank: lista.indexOf(o) + 1, _ehSup: o.ehSup,
+    _cod: o.cod, _sel: o.cod === state.rcaSel, _rank: o.ehExt ? null : (listaEquipe.indexOf(o) + 1), _ehSup: o.ehSup, _ehExt: !!o.ehExt,
     'Vendedor': o.nome,
     'Meta': o.meta || null,
     'Faturado': o.fat,
@@ -864,11 +901,17 @@ function renderVendedores() {
     ordem: 'Faturado',
     esquerda: ['Vendedor'],
     fmt: {
-      'Vendedor': (v, r) => r._ehSup
-        ? `<span class="rank sup">SUP</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`
-        : `<span class="rank ${r._rank <= 3 ? 'r' + r._rank : ''}">${r._rank}</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`,
+      'Vendedor': (v, r) => r._ehExt
+        ? `<span class="rank ext">EXT</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`
+        : r._ehSup
+          ? `<span class="rank sup">SUP</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`
+          : `<span class="rank ${r._rank <= 3 ? 'r' + r._rank : ''}">${r._rank}</span><b>${esc(v)}</b> <span class="muted">(${r._cod})</span>`,
       'Meta': brl, 'Faturado': v => `<b>${brl(v)}</b>`,
-      '% Meta': (v, r) => r._ehSup ? '<span class="badge violet">Soma na Meta 342</span>' : progHTML(v),
+      '% Meta': (v, r) => r._ehExt
+        ? '<span class="badge warn">Não soma p/ Roberto</span>'
+        : r._ehSup
+          ? '<span class="badge violet">Soma na Meta 342</span>'
+          : progHTML(v),
       'Pedidos': brl,
       'Devolução': v => v > 0 ? `<span class="neg">${brl(v)}</span>` : '—',
       'Positiv.': nf, 'Ticket': brl,
@@ -884,7 +927,9 @@ function renderVendedores() {
     tooltip: {
       formatter: p => {
         const o = lista[p.dataIndex];
-        return `<b>${o.nome} (RCA ${o.cod})</b><br>Faturamento: <b>${brl(o.fat)}</b>` +
+        return `<b>${o.nome} (RCA ${o.cod})</b>` +
+          (o.ehExt ? `<br><span style="color:#fbbf24">Externo · não soma para o Roberto</span>` : '') +
+          `<br>Faturamento: <b>${brl(o.fat)}</b>` +
           (o.pctMeta != null ? ` (${nf(o.pctMeta * 100, 1)}% da meta)` : '') +
           `<br>Positivação: <b>${nf(o.posFat)} clientes</b><br>Peso Bruto: <b>${nf(o.pesoFat / 1000, 2)} ton</b>`;
       }
@@ -893,16 +938,19 @@ function renderVendedores() {
     yAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
     series: [{
       type: 'scatter',
-      data: lista.map(o => ({
-        value: [o.posFat, +o.fat.toFixed(2), o.pesoFat, o.cod],
-        itemStyle: { color: alpha(o.ehSup ? COR.violet : corMeta(o.pctMeta), .78), borderColor: o.ehSup ? COR.violet : corMeta(o.pctMeta), borderWidth: 1.5, shadowBlur: 12, shadowColor: alpha(corMeta(o.pctMeta), .4) }
-      })),
+      data: lista.map(o => {
+        const corPt = o.ehExt ? COR.amber : (o.ehSup ? COR.violet : corMeta(o.pctMeta));
+        return {
+          value: [o.posFat, +o.fat.toFixed(2), o.pesoFat, o.cod],
+          itemStyle: { color: alpha(corPt, .78), borderColor: corPt, borderWidth: 1.5, shadowBlur: 12, shadowColor: alpha(corPt, .4) }
+        };
+      }),
       symbolSize: d => 16 + Math.sqrt((d[2] || 0) / mxPeso) * 38,
       label: { show: true, formatter: p => p.data.value[3], color: '#fff', fontSize: 10, fontWeight: 700 }
     }]
   } : null);
 
-  renderDetalheRca(per, agg, lista);
+  renderDetalheRca(per, agg, listaEquipe);
 }
 
 function selecionarRca(cod) {
@@ -910,27 +958,34 @@ function selecionarRca(cod) {
   renderVendedores();
 }
 
-function renderDetalheRca(per, agg, lista) {
+function renderDetalheRca(per, agg, listaEquipe) {
   const cod = state.rcaSel;
   if (!cod) return;
-  const o = agg.porRca[cod];
+  const o = agg.porRca[cod] || (agg.porRcaExterno && agg.porRcaExterno[cod]);
   const vMeta = VEND_MAP[cod];
   if (!o || !vMeta) return;
-  const posRank = lista.findIndex(x => x.cod === cod) + 1;
+  const posRank = o.ehExt ? null : (listaEquipe.findIndex(x => x.cod === cod) + 1);
 
-  $('#rcaNome').innerHTML = `${esc(o.nome)} <small>RCA ${cod} · #${posRank} de ${lista.length}${vMeta.nomeErp ? ' · ' + esc(vMeta.nomeErp) : ''}</small>`;
-  $('#rcaSubTag').textContent = o.ehSup
-    ? `Código RCA do Supervisor Roberto (soma na meta geral 342)`
-    : `Meta Individual: ${brl(o.meta)} · Atingimento: ${nf((o.pctMeta || 0) * 100, 1)}%`;
+  $('#rcaNome').innerHTML = o.ehExt
+    ? `${esc(o.nome)} <small>RCA ${cod} · Vendedor Externo${vMeta.nomeErp ? ' · ' + esc(vMeta.nomeErp) : ''}</small>`
+    : `${esc(o.nome)} <small>RCA ${cod} · #${posRank} de ${listaEquipe.length}${vMeta.nomeErp ? ' · ' + esc(vMeta.nomeErp) : ''}</small>`;
+  $('#rcaSubTag').textContent = o.ehExt
+    ? `Fora da equipe ${SUP.cod}${vMeta.supervisorErp ? ` (Sup. ${vMeta.codSupervisor} · ${vMeta.supervisorErp})` : ''} · Números NÃO contam para o Roberto`
+    : o.ehSup
+      ? `Código RCA do Supervisor Roberto (soma na meta geral 342)`
+      : `Meta Individual: ${brl(o.meta)} · Atingimento: ${nf((o.pctMeta || 0) * 100, 1)}%`;
 
   const saldo = o.meta > 0 ? o.fat - o.meta : null;
   const taxaDev = o.fat > 0 ? o.dev / o.fat : 0;
+  const qtdAberto = o.ehExt
+    ? (D.statusPedidos || []).filter(s => s.rca === cod && (state.escopo === 'todos' || s.temMetaDep)).length
+    : agg.statusList.filter(s => s.rca === cod).length;
 
   renderKpis($('#kpiRca'), [
     {
       label: 'Faturamento', valor: brlC(o.fat),
-      badge: o.ehSup ? { txt: 'RCA Supervisor', cls: 'info' } : { txt: pct(o.pctMeta), cls: clsMeta(o.pctMeta) },
-      sub: o.meta > 0 ? `Meta: ${brlC(o.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Contribui para a meta do Supervisor 342',
+      badge: o.ehExt ? { txt: 'Não soma p/ Roberto', cls: 'warn' } : o.ehSup ? { txt: 'RCA Supervisor', cls: 'info' } : { txt: pct(o.pctMeta), cls: clsMeta(o.pctMeta) },
+      sub: o.ehExt ? 'Números isolados — fora do consolidado do Roberto' : (o.meta > 0 ? `Meta: ${brlC(o.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Contribui para a meta do Supervisor 342'),
       prog: o.pctMeta, cor: COR.cyan
     },
     {
@@ -958,7 +1013,7 @@ function renderDetalheRca(per, agg, lista) {
     },
     {
       label: 'Pedidos em Aberto', valor: brlC(o.aberto),
-      sub: `${nf(agg.statusList.filter(s => s.rca === cod).length)} pedidos pendentes`,
+      sub: `${nf(qtdAberto)} pedidos pendentes`,
       cor: COR.amber
     }
   ]);
@@ -1268,7 +1323,7 @@ function renderTabelaDev() {
 function renderOpProdutos() {
   const per = getPer();
   if (!per) return;
-  const prods = (per.produtos || []).filter(p => depPermitido(p.dep));
+  const prods = (per.produtos || []).filter(p => depPermitido(p.dep) && (p.fat > 0 || p.ped > 0 || p.dev > 0));
   const comEst = prods.filter(p => p.estoque > 0).length;
   const semEst = prods.length - comEst;
   const secsU = new Set(prods.map(p => `${p.dep}|${p.sec}`)).size;
@@ -1293,7 +1348,7 @@ function atualizarSelectSecaoCatalogo() {
   const per = getPer();
   if (!per) return;
   const depF = $('#selCatDep').value || '';
-  const prods = (per.produtos || []).filter(p => depPermitido(p.dep) && (!depF || p.dep === depF));
+  const prods = (per.produtos || []).filter(p => depPermitido(p.dep) && (p.fat > 0 || p.ped > 0 || p.dev > 0) && (!depF || p.dep === depF));
   const secs = [...new Set(prods.map(p => p.sec))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const selSec = $('#selCatSec');
   const curSec = selSec.value;
@@ -1351,15 +1406,17 @@ function renderFontes() {
     fmt: { 'Linhas Lidas': nf, 'Filtradas (Equipe)': v => `<b class="pos">${nf(v)}</b>` }
   });
 
-  $('#tagRcasCount').textContent = `${VEND_LISTA.length} RCAs · Sup. ${SUP.cod}`;
+  const eqCount = VEND_LISTA.filter(v => !v.ehExterno).length;
+  const extCount = VEND_LISTA.length - eqCount;
+  $('#tagRcasCount').textContent = `${eqCount} RCAs · Sup. ${SUP.cod}${extCount ? ` (+${extCount} externo)` : ''}`;
   tabela($('#tbFontesRcas'), VEND_LISTA.map(v => ({
     'RCA': v.cod, 'Nome': v.nome, 'Cadastro ERP': v.nomeErp || '—',
-    'Papel': v.ehSupervisorRca ? 'RCA do Supervisor' : 'Vendedor',
+    'Papel': v.ehExterno ? 'Externo (não soma p/ Roberto)' : v.ehSupervisorRca ? 'RCA do Supervisor' : 'Vendedor',
     'Meta Total': v.metaTotal || null
   })), {
     esquerda: ['RCA', 'Nome', 'Cadastro ERP', 'Papel'],
     fmt: {
-      'Papel': v => `<span class="badge ${v.includes('Supervisor') ? 'violet' : 'info'}">${esc(v)}</span>`,
+      'Papel': v => `<span class="badge ${v.includes('Externo') ? 'warn' : v.includes('Supervisor') ? 'violet' : 'info'}">${esc(v)}</span>`,
       'Meta Total': brl
     }
   });
@@ -1410,8 +1467,9 @@ function atualizarChipYoy() {
 /* ---------------- inicialização & eventos ---------------- */
 function init() {
   // Sidebar info
+  const nEquipe = VEND_LISTA.filter(v => !v.ehExterno).length;
   $('#supNomeSide').textContent = SUP.nome || 'Supervisor Roberto';
-  $('#supCodSide').textContent = `Sup. ${SUP.cod || '342'} · RCA ${SUP.rcaCod || '133'} · ${VEND_LISTA.length} RCAs`;
+  $('#supCodSide').textContent = `Sup. ${SUP.cod || '342'} · RCA ${SUP.rcaCod || '133'} · ${nEquipe} RCAs`;
   $('#txtToggleSupRca').textContent = `Incluir RCA ${SUP.rcaCod || '133'} (Roberto)`;
 
   // Períodos
@@ -1653,7 +1711,7 @@ function iniciarAbertura() {
   // Botões do dashboard para voltar ao Hub ou ir direto para Visão Geral
   const irParaGeral = () => {
     setEscopoUI('meta');
-    if (location.hash !== '#geral') history.replaceState(null, '', '#geral');
+    if (location.hash !== '#geral') { try { history.replaceState(null, '', '#geral'); } catch {} }
     irPara('geral');
   };
   ['#btnTopHub', '#btnSideHub', '#btnBrandHub', '#btnIndHub'].forEach(sel => {
@@ -1708,7 +1766,7 @@ function iniciarAbertura() {
     }
 
     const alvoHash = '#' + pagina;
-    if (location.hash !== alvoHash) history.replaceState(null, '', alvoHash);
+    if (location.hash !== alvoHash) { try { history.replaceState(null, '', alvoHash); } catch {} }
 
     bootAnimating = true;
     try {
