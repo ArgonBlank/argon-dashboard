@@ -132,6 +132,7 @@ tr.click{cursor:pointer}
 .rank.r2{background:linear-gradient(135deg,#e2e8f0,#94a3b8);color:#0f172a}
 .rank.r3{background:linear-gradient(135deg,#fdba74,#c2410c);color:#1c0a00}
 .rank.sup{background:linear-gradient(135deg,#a78bfa,#7c3aed);color:#fff;width:auto;padding:0 6px}
+.rank.ext{background:linear-gradient(135deg,rgba(251,191,36,.28),rgba(245,158,11,.22));color:#fbbf24;border:1px solid rgba(251,191,36,.42);width:auto;padding:0 6px}
 
 .prog-wrap{display:inline-flex;align-items:center;gap:8px;min-width:118px;justify-content:flex-end}
 .prog-bar{width:64px;height:6px;border-radius:99px;background:rgba(120,190,255,.12);overflow:hidden;flex-shrink:0}
