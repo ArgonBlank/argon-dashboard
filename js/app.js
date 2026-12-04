@@ -926,31 +926,46 @@ function renderHeatmapRcaInd(per) {
       const m = (v.metasPorDep && v.metasPorDep[ind.cod]) || 0;
       const rec = (per.rcaDep || []).find(x => x.rca === v.cod && x.dep === ind.cod);
       const f = rec ? rec.fat : 0;
-      const p = m > 0 ? +(f / m * 100).toFixed(1) : 0;
+      const p = m > 0 ? +(f / m * 100).toFixed(1) : -1;
       hd.push([xi, yi, p, f, m]);
     });
   });
   chart('chIndHeat', {
-    grid: { left: 10, right: 20, top: 10, bottom: 72, containLabel: true },
+    grid: { left: 10, right: 20, top: 10, bottom: 78, containLabel: true },
     tooltip: {
       formatter: p => {
         const d = p.data;
         const v = vends[d[1]], ind = inds[d[0]];
-        return `<b>${v.nome} (RCA ${v.cod})</b> · ${ind.nome}<br>Faturado: <b>${brl(d[3])}</b><br>Meta: <b>${brl(d[4])}</b><br>Atingimento: <b>${nf(d[2], 1)}%</b>`;
+        return `<b>${v.nome} (RCA ${v.cod})</b> · ${ind.nome}<br>Faturado: <b>${brl(d[3])}</b><br>` +
+          (d[4] > 0 ? `Meta: <b>${brl(d[4])}</b><br>Atingimento: <b>${nf(d[2], 1)}%</b>` : `<i>Sem meta definida nesta indústria</i>`);
       }
     },
     xAxis: eixo({ type: 'category', data: inds.map(i => i.nome), axisLabel: { rotate: 24, fontSize: 10.5, color: '#c7d3e4' } }),
     yAxis: eixo({ type: 'category', data: vends.map(v => `${v.nome} (${v.cod})`), inverse: true, axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
     visualMap: {
-      min: 0, max: 140, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 280,
-      textStyle: { color: '#8ca0b8' },
-      inRange: { color: ['#3f1122', '#7f1d1d', '#b45309', '#0e7490', '#059669', '#34d399'] },
-      formatter: v => nf(v, 0) + '%'
+      type: 'piecewise',
+      dimension: 2,
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 0,
+      itemWidth: 14,
+      itemHeight: 11,
+      itemGap: 12,
+      textStyle: { color: '#9fb3c8', fontSize: 11 },
+      pieces: [
+        { min: 120, label: '≥ 120%', color: '#10b981' },
+        { min: 100, lt: 120, label: '100%–119%', color: '#059669' },
+        { min: 80, lt: 100, label: '80%–99%', color: '#0284c7' },
+        { min: 60, lt: 80, label: '60%–79%', color: '#b45309' },
+        { min: 30, lt: 60, label: '30%–59%', color: '#991b1b' },
+        { min: 0, lt: 30, label: '< 30%', color: '#4c0519' },
+        { lt: 0, label: 'Sem meta', color: '#1e293b' }
+      ]
     },
     series: [{
       type: 'heatmap', data: hd,
       itemStyle: { borderColor: '#0b1220', borderWidth: 2, borderRadius: 4 },
-      label: { show: true, color: '#f8fafc', fontSize: 10, fontWeight: 600, formatter: p => nf(p.data[2], 0) + '%' },
+      label: { show: true, color: '#f8fafc', fontSize: 10, fontWeight: 600, formatter: p => p.data[2] < 0 ? '—' : nf(p.data[2], 0) + '%' },
       emphasis: { itemStyle: { shadowBlur: 12, shadowColor: 'rgba(34,211,238,.6)' } }
     }]
   });
