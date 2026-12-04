@@ -260,11 +260,11 @@ body.intro-lock{overflow:hidden}
 
 .intro-hero{
   display:flex;flex-direction:column;align-items:center;
-  transform:translateY(104px) scale(1.08);
-  transition:transform .72s cubic-bezier(.22,1,.36,1);
+  transform:scale(1.06);
+  transition:transform .62s cubic-bezier(.22,1,.36,1);
 }
 .intro-stage.show-brands .intro-hero{
-  transform:translateY(0) scale(.84);
+  transform:scale(.84);
 }
 
 .intro-logo-wrap{position:relative;width:100px;height:100px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
@@ -313,12 +313,12 @@ body.intro-lock{overflow:hidden}
 
 /* ---------- Vitrine Clicável das 15 Indústrias (Grade 5×3) ---------- */
 .intro-brands{
-  width:100%;display:flex;flex-direction:column;align-items:center;
-  margin-top:16px;opacity:0;transform:translateY(16px);pointer-events:none;
+  width:100%;display:none;flex-direction:column;align-items:center;
+  margin-top:18px;opacity:0;transform:translateY(16px);pointer-events:none;
   transition:opacity .55s ease,transform .65s cubic-bezier(.22,1,.36,1);
 }
 .intro-stage.show-brands .intro-brands{
-  opacity:1;transform:none;pointer-events:auto;
+  display:flex;opacity:1;transform:none;pointer-events:auto;
 }
 .intro-brands-head{
   display:inline-flex;align-items:center;gap:9px;margin-bottom:14px;
@@ -406,9 +406,12 @@ body.intro-lock{overflow:hidden}
 
 /* ---------- Rodapé do Hub (Loader -> Botão Visão Geral) ---------- */
 .intro-foot{
-  position:relative;display:flex;flex-direction:column;align-items:center;
+  position:relative;display:none;flex-direction:column;align-items:center;
   margin-top:22px;min-height:78px;width:100%;
-  opacity:0;animation:introFade .4s ease .45s forwards;
+  opacity:0;animation:introFade .4s ease .2s forwards;
+}
+.intro-stage.show-brands .intro-foot{
+  display:flex;
 }
 .intro-loader{
   display:flex;flex-direction:column;align-items:center;
@@ -553,8 +556,8 @@ body.intro-lock{overflow:hidden}
 }
 
 @media (max-width:860px){
-  .intro-hero{transform:translateY(52px) scale(1.02)}
-  .intro-stage.show-brands .intro-hero{transform:translateY(0) scale(.78)}
+  .intro-hero{transform:scale(1.02)}
+  .intro-stage.show-brands .intro-hero{transform:scale(.78)}
   .intro-brands-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
   .brand-tile{height:60px;border-radius:12px}
   .brand-plate{border-radius:9px;padding:7px 9px}
@@ -634,3 +637,178 @@ body.intro-reveal .page.active .table-wrap tbody tr{
   .intro-overlay,.intro-overlay *{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}
   body.intro-reveal *{animation-duration:.01ms!important;animation-delay:0ms!important}
 }
+
+/* =====================================================================
+   LOGIN ARGON + PERFIS + PAINEL ADMIN
+   ===================================================================== */
+.intro-stage.show-login .intro-hero{transform:translateY(0) scale(.86)}
+.intro-stage.show-login .intro-brands,
+.intro-stage.show-login .intro-foot{display:none!important}
+
+.login-panel{
+  width:100%;max-width:410px;margin-top:20px;
+  animation:loginPop .55s cubic-bezier(.22,1,.36,1) both;
+}
+.login-card{
+  background:rgba(13,21,37,.84);
+  border:1px solid rgba(34,211,238,.28);
+  border-radius:18px;padding:24px 26px;text-align:left;
+  backdrop-filter:blur(18px);
+  box-shadow:0 24px 60px -18px rgba(0,0,0,.85),0 0 36px -14px rgba(34,211,238,.32);
+}
+.login-head{text-align:center;margin-bottom:18px}
+.login-pill{
+  display:inline-block;padding:3px 11px;border-radius:999px;font-size:10.5px;font-weight:700;
+  letter-spacing:.09em;text-transform:uppercase;color:var(--cyan);
+  background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.3);margin-bottom:10px;
+}
+.login-head h2{font-size:19px;font-weight:700;color:#fff;margin-bottom:4px}
+.login-head p{font-size:12.2px;color:var(--muted)}
+.login-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.login-field label{font-size:11.5px;font-weight:600;color:#b8cbe0;letter-spacing:.03em}
+.login-field input{
+  width:100%;padding:11px 14px;border-radius:11px;
+  background:rgba(6,10,19,.8);border:1px solid rgba(120,190,255,.22);
+  color:#fff;font-family:inherit;font-size:13.5px;outline:none;transition:.18s;
+}
+.login-field input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.14)}
+.pass-wrap{position:relative;display:flex;align-items:center}
+.pass-wrap input{padding-right:42px}
+.pass-eye{
+  position:absolute;right:8px;background:none;border:0;color:var(--muted);cursor:pointer;
+  font-size:15px;padding:4px 7px;border-radius:7px;transition:.15s;
+}
+.pass-eye:hover{color:var(--cyan);background:rgba(34,211,238,.1)}
+.login-err{
+  background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.38);color:#fda4af;
+  border-radius:10px;padding:9px 12px;font-size:12.2px;margin-bottom:14px;line-height:1.45;
+}
+.btn-login{
+  width:100%;display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:12px 18px;border-radius:12px;border:1px solid rgba(34,211,238,.55);cursor:pointer;
+  background:linear-gradient(135deg,rgba(34,211,238,.25),rgba(129,140,248,.24) 55%,rgba(192,132,252,.25));
+  color:#fff;font-family:inherit;font-size:14px;font-weight:700;letter-spacing:.02em;
+  box-shadow:0 12px 30px -10px rgba(34,211,238,.45);transition:.2s;
+}
+.btn-login:hover:not(:disabled){
+  transform:translateY(-1px);border-color:#22d3ee;
+  background:linear-gradient(135deg,rgba(34,211,238,.36),rgba(129,140,248,.32) 55%,rgba(192,132,252,.36));
+  box-shadow:0 16px 36px -8px rgba(34,211,238,.58);
+}
+.btn-login:disabled{opacity:.65;cursor:wait}
+@keyframes loginPop{
+  from{opacity:0;transform:translateY(18px) scale(.97)}
+  to{opacity:1;transform:none}
+}
+
+/* Hub compacto centralizado (Vendedor / Fornecedor com poucas marcas) */
+.intro-brands-grid.hub-compact{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:12px;max-width:780px;
+}
+.intro-brands-grid.hub-compact .brand-tile{width:176px;height:74px}
+.brand-tile.brand-text-only .brand-plate{
+  background:linear-gradient(135deg,#0f1c33,#132341);color:#e6eefb;
+  font-weight:700;font-size:12.5px;letter-spacing:.03em;text-align:center;line-height:1.2;
+}
+.btn-hub-logout{
+  margin-top:4px;background:none;border:1px solid rgba(140,160,184,.22);color:var(--muted);
+  padding:5px 13px;border-radius:999px;font-family:inherit;font-size:11.5px;font-weight:600;
+  cursor:pointer;transition:.18s;
+}
+.btn-hub-logout:hover{color:#fda4af;border-color:rgba(251,113,133,.45);background:rgba(251,113,133,.1)}
+
+/* Crachá do Usuário na Sidebar & Topo */
+.user-card{
+  background:rgba(16,26,44,.75);border:1px solid rgba(120,190,255,.16);
+  border-radius:12px;padding:10px 12px;margin-bottom:12px;
+}
+.user-card-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}
+.user-role-badge{
+  display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;
+  letter-spacing:.05em;text-transform:uppercase;
+}
+.user-role-badge.role-admin{background:rgba(167,139,250,.2);color:#d8b4fe;border:1px solid rgba(167,139,250,.4)}
+.user-role-badge.role-supervisor{background:rgba(34,211,238,.16);color:var(--cyan);border:1px solid rgba(34,211,238,.38)}
+.user-role-badge.role-vendedor{background:rgba(52,211,153,.16);color:var(--green);border:1px solid rgba(52,211,153,.36)}
+.user-role-badge.role-fornecedor{background:rgba(251,191,36,.16);color:var(--amber);border:1px solid rgba(251,191,36,.36)}
+.btn-logout-mini{
+  background:none;border:1px solid rgba(251,113,133,.28);color:#fda4af;
+  padding:2px 8px;border-radius:7px;font-family:inherit;font-size:10.5px;font-weight:600;
+  cursor:pointer;transition:.15s;
+}
+.btn-logout-mini:hover{background:rgba(251,113,133,.18);color:#fff;border-color:var(--red)}
+.user-card-name{font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-card-email{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.chip-logout{
+  display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-family:inherit;font-weight:600;
+  color:#fda4af;border-color:rgba(251,113,133,.34);background:rgba(251,113,133,.1);transition:.2s;
+}
+.chip-logout:hover{background:rgba(251,113,133,.22);color:#fff}
+
+.nav-admin{margin-top:6px;border-top:1px dashed rgba(167,139,250,.22);padding-top:11px!important;color:#d8b4fe!important}
+.nav-admin.active{color:#fff!important}
+
+/* Painel Admin: Usuários & Acessos */
+.adm-form{display:flex;flex-direction:column;gap:13px}
+.adm-row{display:flex;flex-direction:column;gap:6px}
+.adm-row > label{font-size:11.8px;font-weight:600;color:#b8cbe0}
+.adm-row .search,.adm-row .select{width:100%;min-width:0}
+.adm-roles{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.adm-role-btn{
+  padding:8px 10px;border-radius:10px;border:1px solid var(--card-b);
+  background:rgba(6,10,19,.55);color:var(--muted);cursor:pointer;
+  font-family:inherit;font-size:12.2px;font-weight:600;transition:.16s;
+}
+.adm-role-btn:hover{color:#fff;border-color:rgba(34,211,238,.36)}
+.adm-role-btn.on{
+  color:#fff;border-color:var(--cyan);
+  background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(167,139,250,.18));
+  box-shadow:0 0 14px rgba(34,211,238,.18);
+}
+.adm-deps-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+  max-height:220px;overflow:auto;padding:4px 2px;
+}
+.adm-dep-chip{
+  display:flex;align-items:center;gap:7px;padding:6px 9px;border-radius:9px;
+  border:1px solid var(--card-b);background:rgba(6,10,19,.55);color:var(--muted);
+  cursor:pointer;font-size:11.6px;font-weight:600;transition:.15s;user-select:none;text-align:left;
+}
+.adm-dep-chip:hover{border-color:rgba(34,211,238,.36);color:#fff}
+.adm-dep-chip.on{
+  border-color:var(--cyan);background:rgba(34,211,238,.15);color:#fff;
+  box-shadow:0 0 12px -4px rgba(34,211,238,.45);
+}
+.adm-dep-chip img{width:28px;height:18px;object-fit:contain;background:#fff;border-radius:4px;padding:2px;flex-shrink:0}
+.adm-dep-chip.pinati img{background:#F1CE1D}
+.adm-dep-chip .dep-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-toggles{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(34,211,238,.05);border:1px solid rgba(34,211,238,.14)}
+.adm-chk{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#c7d3e4;cursor:pointer;line-height:1.4}
+.adm-chk input{margin-top:2px;accent-color:var(--cyan);width:15px;height:15px;flex-shrink:0}
+.adm-err{
+  background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.36);color:#fda4af;
+  border-radius:9px;padding:8px 11px;font-size:12px;
+}
+.adm-actions{display:flex;gap:8px;margin-top:4px}
+.btn-admin-save,.btn-admin-new{
+  padding:9px 15px;border-radius:10px;border:1px solid rgba(34,211,238,.5);cursor:pointer;
+  background:linear-gradient(135deg,rgba(34,211,238,.24),rgba(167,139,250,.22));
+  color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;transition:.18s;
+}
+.btn-admin-save{flex:1}
+.btn-admin-save:hover:not(:disabled),.btn-admin-new:hover{border-color:#22d3ee;box-shadow:0 0 18px rgba(34,211,238,.3)}
+.btn-admin-save:disabled{opacity:.6;cursor:wait}
+.btn-admin-cancel{
+  padding:9px 13px;border-radius:10px;border:1px solid var(--card-b);cursor:pointer;
+  background:var(--card);color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:600;transition:.18s;
+}
+.btn-admin-cancel:hover{color:#fff;border-color:rgba(140,160,184,.4)}
+.btn-row-act{
+  padding:3px 9px;border-radius:7px;font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;margin-left:4px;transition:.15s;
+}
+.btn-row-edit{background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.32);color:var(--cyan)}
+.btn-row-edit:hover{background:rgba(34,211,238,.25);color:#fff}
+.btn-row-del{background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.32);color:#fda4af}
+.btn-row-del:hover{background:rgba(251,113,133,.25);color:#fff}
+.rank.you{background:linear-gradient(135deg,#22d3ee,#34d399);color:#06121b;width:auto;padding:0 7px}
