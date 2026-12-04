@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARGON · Painel de Metas e Vendas</title>
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=8">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
 </head>
 <body class="intro-lock">
@@ -33,6 +33,34 @@
         <div class="intro-title">ARGON</div>
         <div class="intro-divider"></div>
         <div class="intro-sub">Inteligência Comercial</div>
+      </div>
+
+      <div class="login-panel" id="loginPanel" style="display:none">
+        <div class="login-card">
+          <div class="login-head">
+            <span class="login-pill">Acesso Seguro · Portal Comercial</span>
+            <h2>Entrar na Plataforma</h2>
+            <p>Informe seu e-mail e senha para carregar seu painel personalizado</p>
+          </div>
+          <form id="loginForm" autocomplete="on">
+            <div class="login-field">
+              <label for="loginEmail">E-mail</label>
+              <input type="email" id="loginEmail" name="email" placeholder="seu.email@empresa.com" autocomplete="username" required>
+            </div>
+            <div class="login-field">
+              <label for="loginPass">Senha</label>
+              <div class="pass-wrap">
+                <input type="password" id="loginPass" name="password" placeholder="••••••" autocomplete="current-password" required>
+                <button type="button" class="pass-eye" id="btnTogglePass" title="Mostrar ou ocultar senha" aria-label="Mostrar senha">👁</button>
+              </div>
+            </div>
+            <div class="login-err" id="loginErr" style="display:none"></div>
+            <button type="submit" class="btn-login" id="btnLoginSubmit">
+              <span class="btn-login-txt">Entrar no Painel</span>
+              <span class="btn-login-arr">→</span>
+            </button>
+          </form>
+        </div>
       </div>
 
       <div class="intro-brands" id="introBrands">
@@ -68,14 +96,15 @@
         </div>
         <div class="intro-actions" id="introActions">
           <button type="button" class="btn-hub-geral" id="btnHubGeral">
-            <span class="btn-hub-ico">◈</span>
+            <span class="btn-hub-ico" id="btnHubGeralIco">◈</span>
             <span class="btn-hub-txt">
-              <strong>Visão Geral Consolidada</strong>
-              <small>Ver total da equipe, metas e todas as indústrias</small>
+              <strong id="btnHubGeralTitle">Visão Geral Consolidada</strong>
+              <small id="btnHubGeralSub">Ver total da equipe, metas e todas as indústrias</small>
             </span>
             <span class="btn-hub-arr">→</span>
           </button>
-          <div class="intro-hint">Ou clique em qualquer indústria acima para abrir o painel exclusivo dela</div>
+          <div class="intro-hint" id="introHint">Ou clique em qualquer indústria acima para abrir o painel exclusivo dela</div>
+          <button type="button" class="btn-hub-logout" id="btnHubLogout" title="Trocar de conta">⎋ Trocar conta / Sair</button>
         </div>
       </div>
     </div>
@@ -95,20 +124,30 @@
       </div>
     </div>
 
+    <div class="user-card" id="userCard" style="display:none">
+      <div class="user-card-top">
+        <span class="user-role-badge" id="userRoleBadge">Admin</span>
+        <button type="button" class="btn-logout-mini" id="btnLogout" title="Sair da conta">⎋ Sair</button>
+      </div>
+      <div class="user-card-name" id="userCardName">—</div>
+      <div class="user-card-email" id="userCardEmail">—</div>
+    </div>
+
     <div class="sup-badge" id="supBadge">
-      <div class="sup-badge-t">Equipe Monitorada</div>
+      <div class="sup-badge-t" id="supBadgeT">Equipe Monitorada</div>
       <div class="sup-badge-n" id="supNomeSide">Supervisor Roberto</div>
       <div class="sup-badge-m" id="supCodSide">Sup. 342 · RCA 133</div>
     </div>
 
     <button type="button" class="nav-hub" id="btnSideHub"><span class="ico">⊞</span> Hub de Indústrias</button>
 
-    <nav class="nav">
+    <nav class="nav" id="mainNav">
       <a href="#geral" class="nav-item active" data-page="geral"><span class="ico">◈</span> Visão Geral</a>
       <a href="#industrias" class="nav-item" data-page="industrias"><span class="ico">▲</span> Metas &amp; Indústrias</a>
       <a href="#vendedores" class="nav-item" data-page="vendedores"><span class="ico">◉</span> Vendedores (RCA)</a>
       <a href="#operacoes" class="nav-item" data-page="operacoes"><span class="ico">◫</span> Operações &amp; Produtos</a>
       <a href="#fontes" class="nav-item" data-page="fontes"><span class="ico">⛁</span> Fontes de Dados</a>
+      <a href="#admin" class="nav-item nav-admin" data-page="admin" id="navAdmin" style="display:none"><span class="ico">⚙</span> Usuários &amp; Acessos</a>
     </nav>
 
     <div class="side-foot">
@@ -131,6 +170,7 @@
         <button type="button" class="chip chip-geral" id="btnTopGeral" title="Ver o número geral consolidado da equipe" style="display:none">◈ Visão Geral</button>
         <button type="button" class="chip chip-hub" id="btnTopHub" title="Voltar para a tela de escolha de indústrias">⊞ Indústrias</button>
         <button class="chip chip-online" id="btnShare" title="Clique para copiar o link da internet" style="display:none"><span class="pulse"></span> <span id="txtOnline">Online 24h · Copiar link</span></button>
+        <button type="button" class="chip chip-logout" id="btnTopLogout" title="Sair da conta" style="display:none">⎋ Sair</button>
         <div class="clock" id="clock">--:--</div>
       </div>
     </header>
@@ -182,7 +222,7 @@
 
     <!-- ================= METAS & INDÚSTRIAS ================= -->
     <section class="page" id="pg-industrias">
-      <div class="rca-selector-bar">
+      <div class="rca-selector-bar" id="indSelectorBar">
         <div class="rca-sel-title">
           <span class="ico">▲</span>
           <div>
@@ -210,15 +250,15 @@
       <div class="kpis" id="kpiInd"></div>
 
       <div class="grid">
-        <div class="card span-7">
-          <div class="card-h"><h3>Realizado × Meta por Vendedor na Indústria</h3><span class="tag">faturamento vs meta individual</span></div>
+        <div class="card span-7" id="cardIndRca">
+          <div class="card-h"><h3 id="titIndRca">Realizado × Meta por Vendedor na Indústria</h3><span class="tag" id="tagIndRca">faturamento vs meta individual</span></div>
           <div class="chart h-380" id="chIndRca"></div>
         </div>
-        <div class="card span-5">
+        <div class="card span-5" id="cardIndSecoes">
           <div class="card-h"><h3>Top Seções da Indústria</h3><span class="tag">vinculado a PRODUTOS</span></div>
           <div class="chart h-380" id="chIndSecoes"></div>
         </div>
-        <div class="card span-12">
+        <div class="card span-12" id="cardIndDiario">
           <div class="card-h"><h3>Evolução Diária — Faturamento × Positivação Diária</h3><span class="tag" id="tagIndPosDia">meta positivação diária</span></div>
           <div class="chart h-300" id="chIndDiario"></div>
         </div>
@@ -232,7 +272,7 @@
           </div>
           <div class="table-wrap tall" id="tbIndProds"></div>
         </div>
-        <div class="card span-12">
+        <div class="card span-12" id="cardIndHeat">
           <div class="card-h"><h3>Matriz de Atingimento — Vendedor × Indústria (% da Meta)</h3><span class="tag">mapa de calor das 11 indústrias</span></div>
           <div class="chart h-460" id="chIndHeat"></div>
         </div>
@@ -241,7 +281,7 @@
 
     <!-- ================= VENDEDORES (RCA) ================= -->
     <section class="page" id="pg-vendedores">
-      <div class="rca-selector-bar">
+      <div class="rca-selector-bar" id="rcaSelectorBar">
         <div class="rca-sel-title">
           <span class="ico">◉</span>
           <div>
@@ -293,11 +333,11 @@
       </div>
 
       <div class="grid">
-        <div class="card span-7">
-          <div class="card-h"><h3>Ranking Geral da Equipe</h3><span class="tag">clique para abrir ficha</span></div>
+        <div class="card span-7" id="cardRcaRank">
+          <div class="card-h"><h3>Ranking Geral da Equipe</h3><span class="tag" id="tagRcaRank">clique para abrir ficha</span></div>
           <div class="table-wrap tall" id="tbRca"></div>
         </div>
-        <div class="card span-5">
+        <div class="card span-5" id="cardRcaScatter">
           <div class="card-h"><h3>Positivação × Faturamento</h3><span class="tag">bolha = peso bruto · cor = % meta</span></div>
           <div class="chart h-460" id="chRcaScatter"></div>
         </div>
@@ -408,12 +448,100 @@
         </div>
       </div>
     </section>
+
+    <!-- ================= ADMIN: USUÁRIOS & ACESSOS ================= -->
+    <section class="page" id="pg-admin">
+      <div class="kpis" id="kpiAdmin"></div>
+      <div class="grid">
+        <div class="card span-7">
+          <div class="card-h">
+            <h3>Usuários Cadastrados</h3>
+            <div class="inline-filters">
+              <select id="filtroAdminPapel" class="select select-sm">
+                <option value="">Todos os perfis</option>
+                <option value="admin">Admin Geral</option>
+                <option value="supervisor">Supervisor</option>
+                <option value="vendedor">Vendedor (RCA)</option>
+                <option value="fornecedor">Fornecedor</option>
+              </select>
+              <button type="button" class="btn-admin-new" id="btnNovoUsuario">+ Novo Usuário</button>
+            </div>
+          </div>
+          <div class="table-wrap tall" id="tbAdminUsers"></div>
+        </div>
+
+        <div class="card span-5">
+          <div class="card-h">
+            <h3 id="admFormTitle">Novo Usuário</h3>
+            <span class="tag" id="admFormTag">Cadastro direto na nuvem</span>
+          </div>
+          <form id="admUserForm" class="adm-form">
+            <input type="hidden" id="admId">
+            <div class="adm-row">
+              <label for="admNome">Nome completo</label>
+              <input type="text" id="admNome" class="search" placeholder="Ex.: João Silva · Melitta" required>
+            </div>
+            <div class="adm-row">
+              <label for="admEmail">E-mail de acesso</label>
+              <input type="email" id="admEmail" class="search" placeholder="usuario@empresa.com" required>
+            </div>
+            <div class="adm-row">
+              <label for="admPass">Senha <small id="admPassHint" class="muted">(mínimo 6 caracteres)</small></label>
+              <input type="password" id="admPass" class="search" placeholder="••••••">
+            </div>
+            <div class="adm-row">
+              <label>Perfil de acesso</label>
+              <div class="adm-roles" id="admRoleBtns">
+                <button type="button" class="adm-role-btn on" data-role="fornecedor">Fornecedor</button>
+                <button type="button" class="adm-role-btn" data-role="vendedor">Vendedor</button>
+                <button type="button" class="adm-role-btn" data-role="supervisor">Supervisor</button>
+                <button type="button" class="adm-role-btn" data-role="admin">Admin Geral</button>
+              </div>
+            </div>
+
+            <div class="adm-row" id="admSecRca" style="display:none">
+              <label for="admRcaCod">Vendedor vinculado (RCA)</label>
+              <select id="admRcaCod" class="select"></select>
+            </div>
+
+            <div class="adm-row" id="admSecForn">
+              <label>Indústrias liberadas para este fornecedor</label>
+              <div class="adm-deps-grid" id="admDepsGrid"></div>
+              <div class="adm-toggles">
+                <label class="adm-chk">
+                  <input type="checkbox" id="admMostrarVends">
+                  <span><b>Mostrar vendedores</b> (exibe gráfico por vendedor na indústria)</span>
+                </label>
+                <label class="adm-chk">
+                  <input type="checkbox" id="admMostrarMetas">
+                  <span><b>Mostrar metas internas</b> (exibe meta, % atingimento e saldo)</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="adm-row">
+              <label class="adm-chk">
+                <input type="checkbox" id="admAtivo" checked>
+                <span><b>Acesso ativo</b> (desmarque para bloquear login sem excluir)</span>
+              </label>
+            </div>
+
+            <div class="adm-err" id="admFormErr" style="display:none"></div>
+            <div class="adm-actions">
+              <button type="submit" class="btn-admin-save" id="btnAdmSalvar">Salvar Usuário</button>
+              <button type="button" class="btn-admin-cancel" id="btnAdmLimpar">Cancelar / Limpar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div class="toast" id="toast"></div>
 
   <script src="lib/echarts.min.js"></script>
-  <script src="data/dados.js"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="lib/supabase.min.js"></script>
+  <script src="js/supabase-config.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>
