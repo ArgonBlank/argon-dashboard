@@ -5,7 +5,15 @@
 (() => {
 'use strict';
 
-const D = window.DADOS || {};
+let D = window.DADOS || {};
+let PERFIL = null;
+let SESSION = null;
+const SB_CFG = window.ARGON_SUPABASE || null;
+const SB = (SB_CFG && window.supabase)
+  ? window.supabase.createClient(SB_CFG.url, SB_CFG.anonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+    })
+  : null;
 const COR = {
   cyan: '#22d3ee', violet: '#a78bfa', green: '#34d399',
   pink: '#f472b6', amber: '#fbbf24', red: '#fb7185',
@@ -71,14 +79,53 @@ const progHTML = (p, showPct = true) => {
   return `<span class="prog-wrap"><span class="prog-bar"><span style="width:${w.toFixed(1)}%;background:${cor}"></span></span>${showPct ? `<b style="color:${cor}">${nf(p * 100, 1)}%</b>` : ''}</span>`;
 };
 
-/* ---------------- índices de metadados ---------------- */
-const SUP = D.supervisor || { cod: '342', rcaCod: '133', nome: 'Supervisor Roberto', metaTotal: 0, metasPorDep: {} };
-const IND_LISTA = D.industrias || [];
-const IND_MAP = Object.fromEntries(IND_LISTA.map(i => [i.cod, i]));
-const DEP_MAP = D.departamentos || {};
-const VEND_LISTA = D.vendedores || [];
-const VEND_MAP = Object.fromEntries(VEND_LISTA.map(v => [v.cod, v]));
-const PERIODOS = D.periodosLista || [];
+/* ---------------- índices de metadados (atualizados após login) ---------------- */
+let SUP = { cod: '342', rcaCod: '133', nome: 'Supervisor Roberto', metaTotal: 0, metasPorDep: {} };
+let IND_LISTA = [];
+let IND_MAP = {};
+let DEP_MAP = {};
+let VEND_LISTA = [];
+let VEND_MAP = {};
+let PERIODOS = [];
+
+const isAdmin = () => PERFIL && PERFIL.papel === 'admin';
+const isSup = () => PERFIL && PERFIL.papel === 'supervisor';
+const isVend = () => PERFIL && PERFIL.papel === 'vendedor';
+const isForn = () => PERFIL && PERFIL.papel === 'fornecedor';
+const podeVerVendedoresNaInd = () => !PERFIL || isAdmin() || isSup() || (isForn() && !!PERFIL.mostrar_vendedores);
+const podeVerMetasNaInd = () => !PERFIL || isAdmin() || isSup() || isVend() || (isForn() && !!PERFIL.mostrar_metas);
+const paginasPermitidas = () => {
+  if (!PERFIL || isAdmin()) return ['geral', 'industrias', 'vendedores', 'operacoes', 'fontes', 'admin'];
+  if (isSup()) return ['geral', 'industrias', 'vendedores', 'operacoes', 'fontes'];
+  if (isVend()) return ['vendedores', 'industrias'];
+  if (isForn()) return ['industrias'];
+  return ['geral'];
+};
+
+function carregarDados(novoDados) {
+  D = novoDados || {};
+  SUP = D.supervisor || { cod: '342', rcaCod: '133', nome: 'Supervisor Roberto', metaTotal: 0, metasPorDep: {} };
+  IND_LISTA = D.industrias || [];
+  IND_MAP = Object.fromEntries(IND_LISTA.map(i => [i.cod, i]));
+  DEP_MAP = D.departamentos || {};
+  VEND_LISTA = D.vendedores || [];
+  VEND_MAP = Object.fromEntries(VEND_LISTA.map(v => [v.cod, v]));
+  PERIODOS = D.periodosLista || [];
+
+  state.periodo = PERIODOS[PERIODOS.length - 1] || null;
+  if (isForn()) {
+    state.escopo = 'todos';
+    const perm = (PERFIL && PERFIL.industrias_permitidas) || [];
+    state.indSel = perm[0] || IND_LISTA[0]?.cod || Object.keys(DEP_MAP)[0] || null;
+  } else {
+    state.indSel = IND_LISTA[0]?.cod || Object.keys(DEP_MAP)[0] || null;
+  }
+  if (isVend()) {
+    state.rcaSel = (PERFIL && PERFIL.rca_cod) || VEND_LISTA[0]?.cod || null;
+  } else {
+    state.rcaSel = (VEND_LISTA.find(v => !v.ehExterno) || VEND_LISTA[0])?.cod || null;
+  }
+}
 
 const nomeDep = cod => {
   if (IND_MAP[cod]) return IND_MAP[cod].nome;
@@ -87,7 +134,7 @@ const nomeDep = cod => {
 };
 const depNaMeta = cod => !!IND_MAP[cod] || !!(DEP_MAP[cod] && DEP_MAP[cod].naMeta);
 const nomeRca = cod => VEND_MAP[cod] ? VEND_MAP[cod].nome : `RCA ${cod}`;
-const isSupRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehSupervisorRca) || cod === SUP.rcaCod;
+const isSupRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehSupervisorRca) || (SUP.rcaCod && cod === SUP.rcaCod);
 const isExtRca = cod => !!(VEND_MAP[cod] && VEND_MAP[cod].ehExterno);
 
 const LOGO_POR_DEP = {
@@ -129,10 +176,13 @@ function getPerAnt(pk = state.periodo) {
   return D.periodos && D.periodos[ant] ? D.periodos[ant] : null;
 }
 function rcaPermitido(rca) {
+  if (isVend()) return true;
+  if (isForn() && !PERFIL.mostrar_vendedores) return true;
   if (isExtRca(rca)) return false;
   return state.comSupRca || !isSupRca(rca);
 }
 function depPermitido(dep) {
+  if (isForn()) return true;
   return state.escopo === 'todos' || depNaMeta(dep);
 }
 function globalSetKey() {
@@ -256,7 +306,7 @@ function agregaPeriodo(per) {
   });
   VEND_LISTA.forEach(v => {
     if (!rcaPermitido(v.cod)) return;
-    porRca[v.cod] = { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, meta: v.metaTotal || 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
+    porRca[v.cod] = { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, ehExt: !!v.ehExterno, meta: v.metaTotal || 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0 };
   });
 
   rows.forEach(r => {
@@ -274,7 +324,7 @@ function agregaPeriodo(per) {
   });
 
   // Anexar positivação e mix exatos por dep e por RCA
-  const depSets = state.comSupRca ? (per.depSetsCom || {}) : (per.depSetsSem || {});
+  const depSets = (isForn() && !PERFIL.mostrar_vendedores) ? (per.depSetsCom || {}) : (state.comSupRca ? (per.depSetsCom || {}) : (per.depSetsSem || {}));
   Object.values(porDep).forEach(d => {
     const ds = depSets[d.cod] || {};
     d.posFat = ds.posFat || 0;
@@ -569,31 +619,44 @@ function renderIndustrias() {
   if (!per) return;
   const agg = agregaPeriodo(per);
 
-  // Garantir que departamento selecionado explicitamente (ex: clicado no Hub) exista mesmo com 0 no período
-  if (state.escopo === 'todos' && state.indSel && !agg.porDep[state.indSel] && DEP_MAP[state.indSel]) {
+  // Garantir departamento selecionado (ou todas as indústrias permitidas do fornecedor) presente mesmo com 0
+  if (isForn()) {
+    ((PERFIL && PERFIL.industrias_permitidas) || []).forEach(c => {
+      if (!agg.porDep[c]) {
+        agg.porDep[c] = { cod: c, nome: nomeDep(c), naMeta: depNaMeta(c), meta: 0, metaPosDia: 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0, posFat: 0, posPed: 0, mixFat: 0, diasFat: 0, mediaPosDia: 0, pctMeta: null };
+      }
+    });
+  }
+  if ((state.escopo === 'todos' || isForn()) && state.indSel && !agg.porDep[state.indSel] && DEP_MAP[state.indSel]) {
     agg.porDep[state.indSel] = { cod: state.indSel, nome: nomeDep(state.indSel), naMeta: depNaMeta(state.indSel), meta: 0, metaPosDia: 0, fat: 0, bon: 0, ped: 0, dev: 0, pesoFat: 0, qtdFat: 0, posFat: 0, posPed: 0, mixFat: 0, diasFat: 0, mediaPosDia: 0, pctMeta: null };
   }
 
   // Lista de departamentos disponíveis
   const deps = Object.values(agg.porDep)
-    .filter(d => d.naMeta || (state.escopo === 'todos' && (d.fat > 0 || d.ped > 0 || d.cod === state.indSel)))
-    .sort((a, b) => (b.naMeta - a.naMeta) || (b.meta - a.meta) || (b.fat - a.fat));
+    .filter(d => isForn() ? true : (d.naMeta || (state.escopo === 'todos' && (d.fat > 0 || d.ped > 0 || d.cod === state.indSel))))
+    .sort((a, b) => (b.fat - a.fat) || (b.naMeta - a.naMeta) || (b.meta - a.meta));
 
   if (!state.indSel || !deps.some(d => d.cod === state.indSel)) {
     state.indSel = deps[0]?.cod || null;
   }
 
+  const verMetas = podeVerMetasNaInd();
+  const indBar = $('#indSelectorBar');
+  const pillsInd = $('#pillsInd');
+  if (indBar) indBar.style.display = (isForn() && deps.length <= 1) ? 'none' : 'flex';
+  if (pillsInd) pillsInd.style.display = (isForn() && deps.length <= 1) ? 'none' : 'flex';
+
   // Dropdown + Pills
   const sel = $('#selInd');
   sel.innerHTML = deps.map(d =>
-    `<option value="${d.cod}">${d.cod} · ${d.nome} — ${brlC(d.fat)}${d.pctMeta != null ? ` (${nf(d.pctMeta * 100, 1)}%)` : ''}</option>`
+    `<option value="${d.cod}">${d.cod} · ${d.nome} — ${brlC(d.fat)}${(verMetas && d.pctMeta != null) ? ` (${nf(d.pctMeta * 100, 1)}%)` : ''}</option>`
   ).join('');
   if (state.indSel) sel.value = state.indSel;
 
   $('#pillsInd').innerHTML = deps.map(d => {
-    const pTxt = d.pctMeta != null
+    const pTxt = (verMetas && d.pctMeta != null)
       ? `<span class="pct-pill" style="background:${alpha(corMeta(d.pctMeta), .18)};color:${corMeta(d.pctMeta)}">${nf(d.pctMeta * 100, 0)}%</span>`
-      : `<span class="cod">Extra</span>`;
+      : `<span class="cod">${brlC(d.fat)}</span>`;
     return `<button class="rca-pill ${d.cod === state.indSel ? 'on' : ''}" data-dep="${d.cod}"><span>${esc(d.nome)}</span>${pTxt}</button>`;
   }).join('');
   $$('#pillsInd button[data-dep]').forEach(b => b.addEventListener('click', () => {
@@ -602,7 +665,13 @@ function renderIndustrias() {
   }));
 
   renderDetalheIndustria(per, agg);
-  renderHeatmapRcaInd(per);
+  const cardHeat = $('#cardIndHeat');
+  if (isAdmin() || isSup() || !PERFIL) {
+    if (cardHeat) cardHeat.style.display = '';
+    renderHeatmapRcaInd(per);
+  } else {
+    if (cardHeat) cardHeat.style.display = 'none';
+  }
 }
 
 function renderDetalheIndustria(per, agg) {
@@ -611,6 +680,8 @@ function renderDetalheIndustria(per, agg) {
   if (!d) return;
   const indMeta = IND_MAP[cod];
   const depMeta = DEP_MAP[cod] || {};
+  const verVends = podeVerVendedoresNaInd();
+  const verMetas = podeVerMetasNaInd();
 
   const logoBadge = $('#indLogoBadge');
   const logoImg = $('#indLogoImg');
@@ -627,21 +698,29 @@ function renderDetalheIndustria(per, agg) {
   }
 
   $('#indNome').innerHTML = `${esc(d.nome)} <small>Dep. ${cod} · ${nf(depMeta.totalSecoes || 0)} seções · ${nf(depMeta.produtosComEstoque || 0)} produtos c/ estoque (${nf(depMeta.totalProdutos || 0)} cadastrados)</small>`;
-  $('#indSubTag').textContent = d.naMeta ? `Meta Supervisor: ${brl(d.meta)} · Positivação Diária: ${d.metaPosDia}/dia` : 'Departamento extra (fora da planilha de metas)';
+  if (isForn() && !verMetas) {
+    $('#indSubTag').textContent = 'Painel exclusivo da marca';
+  } else if (isVend()) {
+    $('#indSubTag').textContent = d.meta > 0 ? `Sua meta nesta indústria: ${brl(d.meta)}` : 'Seu desempenho nesta indústria';
+  } else {
+    $('#indSubTag').textContent = d.naMeta && verMetas ? `Meta Supervisor: ${brl(d.meta)} · Positivação Diária: ${d.metaPosDia}/dia` : 'Departamento extra (fora da planilha de metas)';
+  }
 
-  const saldo = d.meta > 0 ? d.fat - d.meta : null;
+  const saldo = (verMetas && d.meta > 0) ? d.fat - d.meta : null;
   const taxaDev = d.fat > 0 ? d.dev / d.fat : 0;
 
   renderKpis($('#kpiInd'), [
     {
       label: 'Faturamento', valor: brlC(d.fat),
-      badge: d.pctMeta != null ? { txt: pct(d.pctMeta), cls: clsMeta(d.pctMeta) } : { txt: 'Sem meta', cls: 'info' },
-      sub: d.meta > 0 ? `Meta: ${brlC(d.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Departamento fora da meta',
-      prog: d.pctMeta, cor: COR.cyan
+      badge: verMetas ? (d.pctMeta != null ? { txt: pct(d.pctMeta), cls: clsMeta(d.pctMeta) } : { txt: 'Sem meta', cls: 'info' }) : null,
+      sub: verMetas
+        ? (d.meta > 0 ? `Meta: ${brlC(d.meta)} · ${saldo >= 0 ? '+' + brlC(saldo) : 'Falta ' + brlC(Math.abs(saldo))}` : 'Departamento fora da meta')
+        : `Período ${fmtPeriodo(state.periodo)}`,
+      prog: verMetas ? d.pctMeta : null, cor: COR.cyan
     },
     {
       label: 'Pedidos de Venda', valor: brlC(d.ped),
-      badge: d.meta > 0 ? { txt: pct(d.ped / d.meta), cls: clsMeta(d.ped / d.meta) } : null,
+      badge: (verMetas && d.meta > 0) ? { txt: pct(d.ped / d.meta), cls: clsMeta(d.ped / d.meta) } : null,
       sub: d.ped > 0 ? `${nf(d.fat / d.ped * 100, 1)}% já faturado` : 'Sem pedidos',
       cor: COR.violet
     },
@@ -653,7 +732,9 @@ function renderDetalheIndustria(per, agg) {
     },
     {
       label: 'Positivação Mês & Diária', valor: `${nf(d.posFat)} clientes`,
-      badge: d.metaPosDia > 0 ? { txt: `${nf(d.mediaPosDia, 1)} / ${d.metaPosDia} dia`, cls: d.mediaPosDia >= d.metaPosDia ? 'up' : 'warn' } : { txt: `${nf(d.mediaPosDia, 1)}/dia`, cls: 'info' },
+      badge: (verMetas && d.metaPosDia > 0)
+        ? { txt: `${nf(d.mediaPosDia, 1)} / ${d.metaPosDia} dia`, cls: d.mediaPosDia >= d.metaPosDia ? 'up' : 'warn' }
+        : { txt: `${nf(d.mediaPosDia, 1)}/dia`, cls: 'info' },
       sub: `Em pedidos: ${nf(d.posPed)} cli · ${d.diasFat} dias faturados`,
       cor: COR.green
     },
@@ -669,47 +750,66 @@ function renderDetalheIndustria(per, agg) {
     }
   ]);
 
-  // Gráfico Realizado x Meta por Vendedor nessa Indústria
-  const rcaRows = VEND_LISTA.filter(v => rcaPermitido(v.cod)).map(v => {
-    const rec = (per.rcaDep || []).find(x => x.rca === v.cod && x.dep === cod) || {};
-    const m = (v.metasPorDep && v.metasPorDep[cod]) || 0;
-    const f = rec.fat || 0;
-    return { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, meta: m, fat: f, ped: rec.ped || 0, pos: rec.posFat || 0, pct: m > 0 ? f / m : null };
-  }).sort((a, b) => a.fat - b.fat);
+  // Gráfico Realizado x Meta por Vendedor nessa Indústria (respeita permissão do perfil)
+  const cardIndRca = $('#cardIndRca');
+  const cardIndSecoes = $('#cardIndSecoes');
+  if (verVends) {
+    if (cardIndRca) cardIndRca.style.display = '';
+    if (cardIndSecoes) { cardIndSecoes.classList.remove('span-12'); cardIndSecoes.classList.add('span-5'); }
+    if ($('#titIndRca')) $('#titIndRca').textContent = verMetas ? 'Realizado × Meta por Vendedor na Indústria' : 'Faturamento por Vendedor na Indústria';
+    if ($('#tagIndRca')) $('#tagIndRca').textContent = verMetas ? 'faturamento vs meta individual' : 'desempenho por vendedor';
 
-  chart('chIndRca', {
-    legend: legenda(), grid: { left: 10, right: 108, top: 34, bottom: 0, containLabel: true },
-    tooltip: {
-      trigger: 'axis', axisPointer: { type: 'shadow' },
-      formatter: ps => {
-        const r = rcaRows[ps[0].dataIndex];
-        return `<b>${r.nome} (RCA ${r.cod})</b><br>` +
-          `Faturado: <b>${brl(r.fat)}</b>` + (r.meta ? ` (${nf(r.pct * 100, 1)}% da meta)` : '') + `<br>` +
-          (r.meta ? `Meta: <b>${brl(r.meta)}</b><br>` : '') +
-          `Pedidos: <b>${brl(r.ped)}</b> · Positivação: <b>${nf(r.pos)}</b> cli`;
-      }
-    },
-    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
-    yAxis: eixo({ type: 'category', data: rcaRows.map(r => r.nome), axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
-    series: [
-      { name: 'Meta', type: 'bar', barGap: '-100%', barWidth: 14, z: 1, data: rcaRows.map(r => r.meta), itemStyle: { color: 'rgba(148,163,184,.16)', borderColor: 'rgba(148,163,184,.4)', borderWidth: 1, borderRadius: [0, 4, 4, 0] } },
-      {
-        name: 'Faturado', type: 'bar', barWidth: 14, z: 2,
-        data: rcaRows.map(r => ({ value: +r.fat.toFixed(2), itemStyle: { color: grad(alpha(corMeta(r.pct), .35), corMeta(r.pct), true), borderRadius: [0, 4, 4, 0] } })),
-        label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => { const r = rcaRows[p.dataIndex]; return r.meta > 0 ? `${brlC(r.fat)} (${nf(r.pct * 100, 0)}%)` : brlC(r.fat); } }
-      }
-    ]
-  });
+    const rcaRows = VEND_LISTA.filter(v => rcaPermitido(v.cod)).map(v => {
+      const rec = (per.rcaDep || []).find(x => x.rca === v.cod && x.dep === cod) || {};
+      const m = verMetas ? ((v.metasPorDep && v.metasPorDep[cod]) || 0) : 0;
+      const f = rec.fat || 0;
+      return { cod: v.cod, nome: v.nome, ehSup: !!v.ehSupervisorRca, meta: m, fat: f, ped: rec.ped || 0, pos: rec.posFat || 0, pct: m > 0 ? f / m : null };
+    }).sort((a, b) => a.fat - b.fat);
 
-  // Top Seções da Indústria
+    const seriesRca = [];
+    if (verMetas) {
+      seriesRca.push({ name: 'Meta', type: 'bar', barGap: '-100%', barWidth: 14, z: 1, data: rcaRows.map(r => r.meta), itemStyle: { color: 'rgba(148,163,184,.16)', borderColor: 'rgba(148,163,184,.4)', borderWidth: 1, borderRadius: [0, 4, 4, 0] } });
+    }
+    seriesRca.push({
+      name: 'Faturado', type: 'bar', barWidth: 14, z: 2,
+      data: rcaRows.map(r => ({ value: +r.fat.toFixed(2), itemStyle: { color: grad(alpha(verMetas ? corMeta(r.pct) : COR.cyan, .35), verMetas ? corMeta(r.pct) : COR.cyan, true), borderRadius: [0, 4, 4, 0] } })),
+      label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => { const r = rcaRows[p.dataIndex]; return (verMetas && r.meta > 0) ? `${brlC(r.fat)} (${nf(r.pct * 100, 0)}%)` : brlC(r.fat); } }
+    });
+
+    chart('chIndRca', rcaRows.length ? {
+      legend: legenda(), grid: { left: 10, right: 108, top: 34, bottom: 0, containLabel: true },
+      tooltip: {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: ps => {
+          const r = rcaRows[ps[0].dataIndex];
+          return `<b>${r.nome} (RCA ${r.cod})</b><br>` +
+            `Faturado: <b>${brl(r.fat)}</b>` + (verMetas && r.meta ? ` (${nf(r.pct * 100, 1)}% da meta)` : '') + `<br>` +
+            (verMetas && r.meta ? `Meta: <b>${brl(r.meta)}</b><br>` : '') +
+            `Pedidos: <b>${brl(r.ped)}</b> · Positivação: <b>${nf(r.pos)}</b> cli`;
+        }
+      },
+      xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+      yAxis: eixo({ type: 'category', data: rcaRows.map(r => r.nome), axisLabel: { color: '#c7d3e4', fontSize: 11 } }),
+      series: seriesRca
+    } : null);
+  } else {
+    if (cardIndRca) cardIndRca.style.display = 'none';
+    if (cardIndSecoes) { cardIndSecoes.classList.remove('span-5'); cardIndSecoes.classList.add('span-12'); }
+  }
+
+  // Top Seções da Indústria (suporta dados com ou sem porRca)
   const secs = (per.secoes || [])
     .filter(s => s.dep === cod)
     .map(s => {
       let fat = 0, ped = 0, qtd = 0;
-      Object.entries(s.porRca || {}).forEach(([rca, arr]) => {
-        if (!rcaPermitido(rca)) return;
-        fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[3] || 0;
-      });
+      if (s.porRca && Object.keys(s.porRca).length) {
+        Object.entries(s.porRca).forEach(([rca, arr]) => {
+          if (!rcaPermitido(rca)) return;
+          fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[3] || 0;
+        });
+      } else {
+        fat = s.fat || 0; ped = s.ped || 0; qtd = s.qtdFat || 0;
+      }
       return { secao: s.secao, fat, ped, qtd, pos: s.posFat, mix: s.mixFat };
     })
     .filter(s => s.fat > 0 || s.ped > 0)
@@ -718,9 +818,9 @@ function renderDetalheIndustria(per, agg) {
   const topSecs = secs.slice(0, 12).reverse();
   chart('chIndSecoes', topSecs.length ? {
     grid: { left: 10, right: 70, top: 10, bottom: 0, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps => { const s = topSecs[ps[0].dataIndex]; return `<b>${s.secao}</b><br>Faturado: <b>${brl(s.fat)}</b><br>Pedidos: <b>${brl(s.ped)}</b><br>Mix: <b>${s.mix} SKUs</b>`; } },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps => { const s = topSecs[ps[0].dataIndex]; return `<b>${s.secao}</b><br>Faturado: <b>${brl(s.fat)}</b><br>Pedidos: <b>${brl(s.ped)}</b>` + (s.mix ? `<br>Mix: <b>${s.mix} SKUs</b>` : ''); } },
     xAxis: eixo({ type: 'value', splitNumber: 3, axisLabel: { formatter: brlC } }),
-    yAxis: eixo({ type: 'category', data: topSecs.map(s => s.secao), axisLabel: { color: '#c7d3e4', fontSize: 10.5, width: 130, overflow: 'truncate' } }),
+    yAxis: eixo({ type: 'category', data: topSecs.map(s => s.secao), axisLabel: { color: '#c7d3e4', fontSize: 10.5, width: 140, overflow: 'truncate' } }),
     series: [{
       type: 'bar', barWidth: 14,
       data: topSecs.map((s, i) => ({ value: +s.fat.toFixed(2), itemStyle: { color: grad(alpha(PALETA[i % PALETA.length], .3), PALETA[i % PALETA.length], true), borderRadius: [0, 5, 5, 0] } })),
@@ -732,32 +832,39 @@ function renderDetalheIndustria(per, agg) {
   const dias = (per.diarioDep || [])
     .filter(x => x.dep === cod)
     .sort((a, b) => a.data.localeCompare(b.data));
-  $('#tagIndPosDia').textContent = d.metaPosDia > 0 ? `Meta positivação diária: ${d.metaPosDia} clientes/dia` : 'Faturamento e positivação por dia';
-  chart('chIndDiario', dias.length ? {
-    legend: legenda(), grid: { left: 10, right: 16, top: 36, bottom: 0, containLabel: true },
-    tooltip: {
-      trigger: 'axis',
-      formatter: ps => `<b>${fmtDataFull(dias[ps[0].dataIndex].data)}</b><br>` +
-        ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.includes('Posit') ? nf(p.value) + ' cli' : brl(p.value)}</b>`).join('<br>')
-    },
-    xAxis: eixo({ type: 'category', data: dias.map(x => fmtData(x.data)) }),
-    yAxis: [eixo({ type: 'value', axisLabel: { formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
-    series: [
-      { name: 'Faturado', type: 'bar', data: dias.map(x => state.comSupRca ? x.fat : x.fatS), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [4, 4, 0, 0] } },
-      { name: 'Pedidos', type: 'bar', data: dias.map(x => state.comSupRca ? x.ped : x.pedS), itemStyle: { color: 'rgba(167,139,250,.35)', borderRadius: [4, 4, 0, 0] } },
-      {
-        name: 'Positivação (clientes/dia)', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7,
-        data: dias.map(x => state.comSupRca ? x.posFat : x.posFatS),
-        lineStyle: { width: 2.5, color: COR.green }, itemStyle: { color: COR.green },
-        markLine: d.metaPosDia > 0 ? {
-          silent: true, symbol: 'none',
-          lineStyle: { color: COR.amber, type: 'dashed', width: 1.5 },
-          label: { formatter: `Meta ${d.metaPosDia}/dia`, color: COR.amber, fontSize: 10.5 },
-          data: [{ yAxis: d.metaPosDia }]
-        } : undefined
-      }
-    ]
-  } : null);
+  const cardIndDiario = $('#cardIndDiario');
+  if (isVend() && !dias.length) {
+    if (cardIndDiario) cardIndDiario.style.display = 'none';
+  } else {
+    if (cardIndDiario) cardIndDiario.style.display = '';
+    $('#tagIndPosDia').textContent = (verMetas && d.metaPosDia > 0) ? `Meta positivação diária: ${d.metaPosDia} clientes/dia` : 'Faturamento e positivação por dia';
+    const usarComSup = isForn() && !verVends ? true : state.comSupRca;
+    chart('chIndDiario', dias.length ? {
+      legend: legenda(), grid: { left: 10, right: 16, top: 36, bottom: 0, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        formatter: ps => `<b>${fmtDataFull(dias[ps[0].dataIndex].data)}</b><br>` +
+          ps.map(p => `${p.marker}${p.seriesName}: <b>${p.seriesName.includes('Posit') ? nf(p.value) + ' cli' : brl(p.value)}</b>`).join('<br>')
+      },
+      xAxis: eixo({ type: 'category', data: dias.map(x => fmtData(x.data)) }),
+      yAxis: [eixo({ type: 'value', axisLabel: { formatter: brlC } }), eixo({ type: 'value', splitLine: { show: false } })],
+      series: [
+        { name: 'Faturado', type: 'bar', data: dias.map(x => usarComSup ? x.fat : x.fatS), itemStyle: { color: grad('#22d3ee', 'rgba(34,211,238,.2)'), borderRadius: [4, 4, 0, 0] } },
+        { name: 'Pedidos', type: 'bar', data: dias.map(x => usarComSup ? x.ped : x.pedS), itemStyle: { color: 'rgba(167,139,250,.35)', borderRadius: [4, 4, 0, 0] } },
+        {
+          name: 'Positivação (clientes/dia)', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7,
+          data: dias.map(x => usarComSup ? x.posFat : x.posFatS),
+          lineStyle: { width: 2.5, color: COR.green }, itemStyle: { color: COR.green },
+          markLine: (verMetas && d.metaPosDia > 0) ? {
+            silent: true, symbol: 'none',
+            lineStyle: { color: COR.amber, type: 'dashed', width: 1.5 },
+            label: { formatter: `Meta ${d.metaPosDia}/dia`, color: COR.amber, fontSize: 10.5 },
+            data: [{ yAxis: d.metaPosDia }]
+          } : undefined
+        }
+      ]
+    } : null);
+  }
 
   // Filtro de seções para tabela de produtos da indústria
   const selSec = $('#selIndSecao');
@@ -780,10 +887,14 @@ function renderTabelaProdsIndustria() {
     .filter(p => !busca || p.desc.toLowerCase().includes(busca) || p.cod.includes(busca) || (p.marca || '').toLowerCase().includes(busca))
     .map(p => {
       let fat = 0, ped = 0, qtd = 0;
-      Object.entries(p.porRca || {}).forEach(([rca, arr]) => {
-        if (!rcaPermitido(rca)) return;
-        fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[2] || 0;
-      });
+      if (p.porRca && Object.keys(p.porRca).length) {
+        Object.entries(p.porRca).forEach(([rca, arr]) => {
+          if (!rcaPermitido(rca)) return;
+          fat += arr[0] || 0; ped += arr[1] || 0; qtd += arr[2] || 0;
+        });
+      } else {
+        fat = p.fat || 0; ped = p.ped || 0; qtd = p.qtdFat || 0;
+      }
       return {
         'Cód.': p.cod, 'Produto': p.desc, 'Seção': p.sec, 'Marca': p.marca || '—',
         'Faturado': fat, 'Pedidos': ped, 'Devolução': p.dev || 0,
@@ -852,6 +963,89 @@ function renderVendedores() {
   const per = getPer();
   if (!per) return;
   const agg = agregaPeriodo(per);
+  const rcaBar = $('#rcaSelectorBar');
+  const pillsRca = $('#pillsRca');
+  const cardRank = $('#cardRcaRank');
+  const cardScatter = $('#cardRcaScatter');
+  const tagRank = $('#tagRcaRank');
+
+  // Modo VENDEDOR (RCA): ficha individual do próprio RCA + Ranking Geral da Equipe (somente leitura)
+  if (isVend()) {
+    state.rcaSel = (PERFIL && PERFIL.rca_cod) || VEND_LISTA[0]?.cod || null;
+    if (rcaBar) rcaBar.style.display = 'none';
+    if (pillsRca) pillsRca.style.display = 'none';
+    if (cardScatter) cardScatter.style.display = 'none';
+    if (cardRank) { cardRank.classList.remove('span-7'); cardRank.classList.add('span-12'); }
+    if (tagRank) tagRank.textContent = 'somente visualização · sua posição destacada';
+
+    const rkRaw = (D.rankingEquipe && D.rankingEquipe[state.periodo]) || [];
+    const rkEq = rkRaw.filter(x => !x.ehExt).map(x => ({
+      ...x,
+      fat: state.escopo === 'meta' ? x.fatMeta : x.fatTodos,
+      ped: state.escopo === 'meta' ? x.pedMeta : x.pedTodos,
+      pos: state.escopo === 'meta' ? x.posMeta : x.posTodos,
+      pctMeta: state.escopo === 'meta' ? x.pctMetaMeta : x.pctMetaTodos
+    })).sort((a, b) => b.fat - a.fat);
+    const rkExt = rkRaw.filter(x => x.ehExt).map(x => ({
+      ...x,
+      fat: state.escopo === 'meta' ? x.fatMeta : x.fatTodos,
+      ped: state.escopo === 'meta' ? x.pedMeta : x.pedTodos,
+      pos: state.escopo === 'meta' ? x.posMeta : x.posTodos,
+      pctMeta: null
+    })).sort((a, b) => b.fat - a.fat);
+
+    const rkAll = [...rkEq, ...rkExt];
+    const tbRows = rkAll.map(o => ({
+      _cod: o.cod,
+      _sel: o.cod === state.rcaSel,
+      _isYou: o.cod === state.rcaSel,
+      _rank: o.ehExt ? null : (rkEq.indexOf(o) + 1),
+      _ehSup: !!o.ehSup,
+      _ehExt: !!o.ehExt,
+      'Vendedor': o.nome,
+      'Meta': o.meta || null,
+      'Faturado': o.fat,
+      '% Meta': o.pctMeta,
+      'Pedidos': o.ped,
+      'Positiv.': o.pos
+    }));
+
+    tabela($('#tbRca'), tbRows, {
+      ordem: 'Faturado',
+      esquerda: ['Vendedor'],
+      fmt: {
+        'Vendedor': (v, r) => {
+          const badge = r._ehExt
+            ? `<span class="rank ext">EXT</span>`
+            : r._ehSup
+              ? `<span class="rank sup">SUP</span>`
+              : `<span class="rank ${r._rank <= 3 ? 'r' + r._rank : ''}">${r._rank}</span>`;
+          const youTag = r._isYou ? ` <span class="badge ok">VOCÊ</span>` : '';
+          return `${badge}<b>${esc(v)}</b> <span class="muted">(${r._cod})</span>${youTag}`;
+        },
+        'Meta': brl,
+        'Faturado': v => `<b>${brl(v)}</b>`,
+        '% Meta': (v, r) => r._ehExt
+          ? '<span class="badge warn">Externo</span>'
+          : r._ehSup
+            ? '<span class="badge violet">Supervisor</span>'
+            : progHTML(v),
+        'Pedidos': brl,
+        'Positiv.': nf
+      }
+    });
+
+    renderDetalheRca(per, agg, rkEq);
+    return;
+  }
+
+  // Modo ADMIN / SUPERVISOR: completo
+  if (rcaBar) rcaBar.style.display = '';
+  if (pillsRca) pillsRca.style.display = '';
+  if (cardScatter) cardScatter.style.display = '';
+  if (cardRank) { cardRank.classList.remove('span-12'); cardRank.classList.add('span-7'); }
+  if (tagRank) tagRank.textContent = 'clique para abrir ficha';
+
   const listaEquipe = Object.values(agg.porRca).sort((a, b) => b.fat - a.fat);
   const listaExt = Object.values(agg.porRcaExterno || {}).sort((a, b) => b.fat - a.fat);
   const lista = [...listaEquipe, ...listaExt];
@@ -1422,13 +1616,210 @@ function renderFontes() {
   });
 }
 
+/* =====================================================================
+   6. ADMINISTRAÇÃO DE USUÁRIOS & ACESSOS (ADMIN GERAL)
+   ===================================================================== */
+let adminUsersCache = [];
+let admRoleSel = 'fornecedor';
+let admDepsSel = new Set();
+
+const PAPEL_LABEL = {
+  admin: 'Admin Geral',
+  supervisor: 'Supervisor',
+  vendedor: 'Vendedor',
+  fornecedor: 'Fornecedor'
+};
+
+async function callAdminFn(payload) {
+  if (!SB || !SB_CFG) throw new Error('Supabase não configurado.');
+  const { data } = await SB.auth.getSession();
+  const tok = data?.session?.access_token;
+  if (!tok) throw new Error('Sessão expirada. Faça login novamente.');
+  const resp = await fetch(`${SB_CFG.url}/functions/v1/admin-users`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SB_CFG.anonKey,
+      'Authorization': `Bearer ${tok}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const j = await resp.json().catch(() => ({}));
+  if (!resp.ok || j.error) throw new Error(j.error || `Erro HTTP ${resp.status}`);
+  return j;
+}
+
+function popularCatalogoAdminForm() {
+  const selRca = $('#admRcaCod');
+  if (selRca) {
+    selRca.innerHTML = '<option value="">Selecione o vendedor (RCA)...</option>' +
+      VEND_LISTA.map(v => `<option value="${esc(v.cod)}">${esc(v.cod)} · ${esc(v.nome)}${v.ehExterno ? ' (Externo)' : v.ehSupervisorRca ? ' (Supervisor)' : ''}</option>`).join('');
+  }
+  const grid = $('#admDepsGrid');
+  if (grid) {
+    const allDeps = [];
+    const seen = new Set();
+    IND_LISTA.forEach(i => { seen.add(i.cod); allDeps.push({ cod: i.cod, nome: i.nome, naMeta: true }); });
+    Object.values(DEP_MAP).forEach(d => {
+      if (!seen.has(d.cod)) { seen.add(d.cod); allDeps.push({ cod: d.cod, nome: d.nome, naMeta: !!d.naMeta }); }
+    });
+    allDeps.sort((a, b) => (!!LOGO_POR_DEP[b.cod] - !!LOGO_POR_DEP[a.cod]) || (b.naMeta - a.naMeta) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    grid.innerHTML = allDeps.map(d => {
+      const lg = LOGO_POR_DEP[d.cod];
+      const imgHtml = lg ? `<img src="${lg.src}" alt="">` : '';
+      const clsExtra = d.cod === '172' ? ' pinati' : '';
+      return `<button type="button" class="adm-dep-chip${clsExtra}" data-dep="${esc(d.cod)}">${imgHtml}<span class="dep-txt">${esc(d.cod)} · ${esc(d.nome)}</span></button>`;
+    }).join('');
+    $$('#admDepsGrid .adm-dep-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const c = btn.dataset.dep;
+        if (admDepsSel.has(c)) admDepsSel.delete(c); else admDepsSel.add(c);
+        btn.classList.toggle('on', admDepsSel.has(c));
+      });
+    });
+  }
+}
+
+function setAdmRole(role) {
+  admRoleSel = role;
+  $$('#admRoleBtns .adm-role-btn').forEach(b => b.classList.toggle('on', b.dataset.role === role));
+  if ($('#admSecRca')) $('#admSecRca').style.display = role === 'vendedor' ? 'flex' : 'none';
+  if ($('#admSecForn')) $('#admSecForn').style.display = role === 'fornecedor' ? 'flex' : 'none';
+}
+
+function limparFormAdmin() {
+  if ($('#admId')) $('#admId').value = '';
+  if ($('#admNome')) $('#admNome').value = '';
+  if ($('#admEmail')) $('#admEmail').value = '';
+  if ($('#admPass')) { $('#admPass').value = ''; $('#admPass').required = true; }
+  if ($('#admPassHint')) $('#admPassHint').textContent = '(mínimo 6 caracteres)';
+  if ($('#admFormTitle')) $('#admFormTitle').textContent = 'Novo Usuário';
+  if ($('#admFormTag')) $('#admFormTag').textContent = 'Cadastro direto na nuvem';
+  if ($('#admRcaCod')) $('#admRcaCod').value = '';
+  if ($('#admMostrarVends')) $('#admMostrarVends').checked = false;
+  if ($('#admMostrarMetas')) $('#admMostrarMetas').checked = false;
+  if ($('#admAtivo')) $('#admAtivo').checked = true;
+  if ($('#admFormErr')) { $('#admFormErr').style.display = 'none'; $('#admFormErr').textContent = ''; }
+  admDepsSel = new Set();
+  $$('#admDepsGrid .adm-dep-chip').forEach(b => b.classList.remove('on'));
+  setAdmRole('fornecedor');
+}
+
+function preencherFormAdmin(u) {
+  if ($('#admId')) $('#admId').value = u.id;
+  if ($('#admNome')) $('#admNome').value = u.nome || '';
+  if ($('#admEmail')) $('#admEmail').value = u.email || '';
+  if ($('#admPass')) { $('#admPass').value = ''; $('#admPass').required = false; }
+  if ($('#admPassHint')) $('#admPassHint').textContent = '(deixe vazio para manter a senha atual)';
+  if ($('#admFormTitle')) $('#admFormTitle').textContent = 'Editar Usuário';
+  if ($('#admFormTag')) $('#admFormTag').textContent = u.email;
+  if ($('#admRcaCod')) $('#admRcaCod').value = u.rca_cod || '';
+  if ($('#admMostrarVends')) $('#admMostrarVends').checked = !!u.mostrar_vendedores;
+  if ($('#admMostrarMetas')) $('#admMostrarMetas').checked = !!u.mostrar_metas;
+  if ($('#admAtivo')) $('#admAtivo').checked = u.ativo !== false;
+  if ($('#admFormErr')) { $('#admFormErr').style.display = 'none'; $('#admFormErr').textContent = ''; }
+  admDepsSel = new Set(u.industrias_permitidas || []);
+  $$('#admDepsGrid .adm-dep-chip').forEach(b => b.classList.toggle('on', admDepsSel.has(b.dataset.dep)));
+  setAdmRole(u.papel || 'fornecedor');
+}
+
+function desenharTabelaAdmin() {
+  const filtro = ($('#filtroAdminPapel') && $('#filtroAdminPapel').value) || '';
+  const lista = adminUsersCache.filter(u => !filtro || u.papel === filtro);
+
+  const cnt = { admin: 0, supervisor: 0, vendedor: 0, fornecedor: 0 };
+  adminUsersCache.forEach(u => { if (cnt[u.papel] != null) cnt[u.papel]++; });
+
+  renderKpis($('#kpiAdmin'), [
+    { label: 'Total de Usuários', valor: nf(adminUsersCache.length), sub: `${nf(adminUsersCache.filter(u => u.ativo).length)} ativos`, cor: COR.cyan },
+    { label: 'Admins & Supervisores', valor: nf(cnt.admin + cnt.supervisor), sub: `${cnt.admin} admin · ${cnt.supervisor} sup.`, cor: COR.violet },
+    { label: 'Vendedores (RCA)', valor: nf(cnt.vendedor), sub: 'acesso à ficha individual + ranking', cor: COR.green },
+    { label: 'Fornecedores', valor: nf(cnt.fornecedor), sub: 'acesso restrito às próprias marcas', cor: COR.amber }
+  ]);
+
+  const rows = lista.map(u => {
+    let escopoTxt = 'Acesso total';
+    if (u.papel === 'vendedor') {
+      escopoTxt = u.rca_cod ? `RCA ${u.rca_cod} · ${nomeRca(u.rca_cod)}` : 'Sem RCA';
+    } else if (u.papel === 'fornecedor') {
+      const ds = (u.industrias_permitidas || []).map(c => nomeDep(c));
+      const extras = [u.mostrar_vendedores ? 'c/ Vendedores' : 's/ Vendedores', u.mostrar_metas ? 'c/ Metas' : 's/ Metas'].join(' · ');
+      escopoTxt = `${ds.length ? ds.join(', ') : 'Nenhuma'} (${extras})`;
+    }
+    return {
+      _u: u,
+      'Usuário': u.nome,
+      'E-mail': u.email,
+      'Perfil': u.papel,
+      'Escopo / Permissões': escopoTxt,
+      'Status': u.ativo ? 'Ativo' : 'Bloqueado',
+      'Ações': u.id
+    };
+  });
+
+  tabela($('#tbAdminUsers'), rows, {
+    esquerda: ['Usuário', 'E-mail', 'Perfil', 'Escopo / Permissões'],
+    wrap: ['Escopo / Permissões'],
+    fmt: {
+      'Usuário': v => `<b>${esc(v)}</b>`,
+      'Perfil': v => {
+        const cls = v === 'admin' ? 'violet' : v === 'supervisor' ? 'info' : v === 'vendedor' ? 'ok' : 'warn';
+        return `<span class="badge ${cls}">${esc(PAPEL_LABEL[v] || v)}</span>`;
+      },
+      'Status': v => `<span class="badge ${v === 'Ativo' ? 'ok' : 'danger'}">${v}</span>`,
+      'Ações': (id, r) => {
+        const isSelf = PERFIL && id === PERFIL.id;
+        return `<button type="button" class="btn-row-act btn-row-edit" data-edit="${esc(id)}">Editar</button>` +
+          (isSelf ? '' : `<button type="button" class="btn-row-act btn-row-del" data-del="${esc(id)}">Excluir</button>`);
+      }
+    }
+  });
+
+  $$('#tbAdminUsers button[data-edit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const u = adminUsersCache.find(x => x.id === btn.dataset.edit);
+      if (u) preencherFormAdmin(u);
+    });
+  });
+  $$('#tbAdminUsers button[data-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const u = adminUsersCache.find(x => x.id === btn.dataset.del);
+      if (!u) return;
+      if (!confirm(`Excluir permanentemente o acesso de "${u.nome}" (${u.email})?`)) return;
+      try {
+        await callAdminFn({ action: 'delete', id: u.id });
+        toast(`✔ Usuário <b>${esc(u.nome)}</b> excluído.`);
+        if ($('#admId').value === u.id) limparFormAdmin();
+        await renderAdmin();
+      } catch (err) {
+        toast(`Erro ao excluir: ${esc(err.message)}`, 6000);
+      }
+    });
+  });
+}
+
+async function renderAdmin() {
+  if (!isAdmin()) return;
+  popularCatalogoAdminForm();
+  const tb = $('#tbAdminUsers');
+  if (tb && !adminUsersCache.length) tb.innerHTML = '<div class="empty">Carregando usuários cadastrados...</div>';
+  try {
+    const res = await callAdminFn({ action: 'list' });
+    adminUsersCache = res.users || [];
+    desenharTabelaAdmin();
+  } catch (err) {
+    if (tb) tb.innerHTML = `<div class="empty">Erro ao carregar usuários: ${esc(err.message)}</div>`;
+  }
+}
+
 /* ---------------- navegação e renderização ---------------- */
 const PAGINAS = {
   geral: ['Visão Geral', 'Acompanhamento de metas do time, faturamento, pedidos e devoluções', renderGeral],
-  industrias: ['Metas & Indústrias', 'Desempenho das 11 indústrias, positivação diária, seções e produtos', renderIndustrias],
+  industrias: ['Metas & Indústrias', 'Desempenho das indústrias, positivação diária, seções e produtos', renderIndustrias],
   vendedores: ['Vendedores (RCA)', 'Ficha individual de metas, ranking e eficiência da equipe', renderVendedores],
   operacoes: ['Operações & Produtos', 'Pedidos em aberto (status), devoluções e catálogo de produtos', renderOperacoes],
-  fontes: ['Fontes de Dados', 'Planilhas lidas, filtros aplicados e guia para base 2025', renderFontes]
+  fontes: ['Fontes de Dados', 'Planilhas lidas, filtros aplicados e guia para base 2025', renderFontes],
+  admin: ['Usuários & Acessos', 'Gerencie logins de Administradores, Supervisores, Vendedores e Fornecedores', renderAdmin]
 };
 
 function renderPaginaAtual() {
@@ -1439,15 +1830,27 @@ function renderPaginaAtual() {
 }
 
 function irPara(p) {
-  if (!PAGINAS[p]) p = 'geral';
+  const perm = paginasPermitidas();
+  if (!PAGINAS[p] || !perm.includes(p)) p = perm[0] || 'geral';
   state.pagina = p;
   $$('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.page === p));
   $$('.page').forEach(s => s.classList.toggle('active', s.id === 'pg-' + p));
-  $('#pageTitle').textContent = PAGINAS[p][0];
-  $('#pageSub').textContent = PAGINAS[p][1];
+  if (p === 'vendedores' && isVend()) {
+    $('#pageTitle').textContent = 'Minha Ficha & Ranking';
+    $('#pageSub').textContent = 'Seu desempenho individual, metas por indústria e ranking geral da equipe';
+  } else if (p === 'industrias' && isForn()) {
+    $('#pageTitle').textContent = 'Painel da Indústria';
+    $('#pageSub').textContent = 'Acompanhamento exclusivo das marcas vinculadas ao seu acesso';
+  } else {
+    $('#pageTitle').textContent = PAGINAS[p][0];
+    $('#pageSub').textContent = PAGINAS[p][1];
+  }
   $('#sidebar').classList.remove('open');
   const btnTopGeral = $('#btnTopGeral');
-  if (btnTopGeral) btnTopGeral.style.display = p === 'geral' ? 'none' : 'inline-flex';
+  const podeGeral = perm.includes('geral');
+  if (btnTopGeral) btnTopGeral.style.display = (podeGeral && p !== 'geral') ? 'inline-flex' : 'none';
+  const gb = $('.global-bar');
+  if (gb) gb.style.display = p === 'admin' ? 'none' : 'flex';
   renderPaginaAtual();
 }
 
@@ -1464,19 +1867,92 @@ function atualizarChipYoy() {
   }
 }
 
+function aplicarPermissoesUI() {
+  const perm = paginasPermitidas();
+  $$('.nav-item').forEach(a => {
+    const ok = perm.includes(a.dataset.page);
+    a.style.display = ok ? 'flex' : 'none';
+  });
+
+  // Ajustar textos do menu para vendedor / fornecedor
+  const navInd = $('.nav-item[data-page="industrias"]');
+  const navVend = $('.nav-item[data-page="vendedores"]');
+  if (navInd) navInd.innerHTML = isForn() ? '<span class="ico">▲</span> Painel da Indústria' : (isVend() ? '<span class="ico">▲</span> Minhas Indústrias' : '<span class="ico">▲</span> Metas &amp; Indústrias');
+  if (navVend) navVend.innerHTML = isVend() ? '<span class="ico">◉</span> Minha Ficha &amp; Ranking' : '<span class="ico">◉</span> Vendedores (RCA)';
+
+  // Crachá do usuário logado
+  if (PERFIL) {
+    if ($('#userCard')) $('#userCard').style.display = 'block';
+    if ($('#btnTopLogout')) $('#btnTopLogout').style.display = 'inline-flex';
+    const rb = $('#userRoleBadge');
+    if (rb) {
+      rb.className = 'user-role-badge role-' + PERFIL.papel;
+      rb.textContent = PAPEL_LABEL[PERFIL.papel] || PERFIL.papel;
+    }
+    if ($('#userCardName')) $('#userCardName').textContent = PERFIL.nome || PERFIL.email;
+    if ($('#userCardEmail')) $('#userCardEmail').textContent = PERFIL.email || '';
+  }
+
+  // Crachá da equipe na sidebar
+  const supBadge = $('#supBadge');
+  if (isAdmin() || isSup() || !PERFIL) {
+    if (supBadge) supBadge.style.display = 'block';
+    const nEquipe = VEND_LISTA.filter(v => !v.ehExterno).length;
+    $('#supBadgeT').textContent = 'Equipe Monitorada';
+    $('#supNomeSide').textContent = SUP.nome || 'Supervisor Roberto';
+    $('#supCodSide').textContent = `Sup. ${SUP.cod || '342'} · RCA ${SUP.rcaCod || '133'} · ${nEquipe} RCAs`;
+  } else if (isVend()) {
+    if (supBadge) supBadge.style.display = 'block';
+    $('#supBadgeT').textContent = 'Seu Código RCA';
+    $('#supNomeSide').textContent = nomeRca(PERFIL.rca_cod);
+    $('#supCodSide').textContent = `RCA ${PERFIL.rca_cod || '—'}`;
+  } else if (isForn()) {
+    if (supBadge) supBadge.style.display = 'block';
+    const nM = (PERFIL.industrias_permitidas || []).length;
+    $('#supBadgeT').textContent = 'Portal do Fornecedor';
+    $('#supNomeSide').textContent = PERFIL.nome || 'Fornecedor';
+    $('#supCodSide').textContent = `${nM} ${nM === 1 ? 'marca liberada' : 'marcas liberadas'}`;
+  }
+
+  // Barra de filtros globais
+  const segEscopo = $('#segEscopo');
+  const btnSupRca = $('#btnToggleSupRca');
+  if (segEscopo) segEscopo.style.display = isForn() ? 'none' : 'inline-flex';
+  if (btnSupRca) btnSupRca.style.display = (isAdmin() || isSup() || (isForn() && PERFIL.mostrar_vendedores)) ? 'inline-flex' : 'none';
+  if (SUP.rcaCod) $('#txtToggleSupRca').textContent = `Incluir RCA ${SUP.rcaCod} (Roberto)`;
+
+  // Botões de "Ver Geral" (só Admin e Supervisor)
+  const podeGeral = perm.includes('geral');
+  if ($('#btnIndGeral')) $('#btnIndGeral').style.display = podeGeral ? 'inline-flex' : 'none';
+  if ($('#btnShare')) $('#btnShare').style.display = (isAdmin() || isSup()) ? 'inline-flex' : 'none';
+
+  // Atualizar períodos no select e timestamp
+  const selPer = $('#selPeriodo');
+  if (selPer) {
+    selPer.innerHTML = PERIODOS.slice().reverse().map(pk => `<option value="${pk}">${fmtPeriodo(pk)}</option>`).join('');
+    if (state.periodo) selPer.value = state.periodo;
+  }
+  if (D.geradoEm) {
+    const [d, h] = D.geradoEm.split(' ');
+    $('#geradoEm').textContent = d.split('-').reverse().join('/') + ' às ' + (h || '').slice(0, 5);
+  }
+  setEscopoUI(state.escopo);
+}
+
 /* ---------------- inicialização & eventos ---------------- */
+let HUB_TILES_BASE = [];
+
 function init() {
-  // Sidebar info
-  const nEquipe = VEND_LISTA.filter(v => !v.ehExterno).length;
-  $('#supNomeSide').textContent = SUP.nome || 'Supervisor Roberto';
-  $('#supCodSide').textContent = `Sup. ${SUP.cod || '342'} · RCA ${SUP.rcaCod || '133'} · ${nEquipe} RCAs`;
-  $('#txtToggleSupRca').textContent = `Incluir RCA ${SUP.rcaCod || '133'} (Roberto)`;
+  // Salvar catálogo base dos 15 tiles do Hub (do HTML inicial)
+  HUB_TILES_BASE = $$('#introBrandsGrid .brand-tile').map(el => ({
+    dep: el.dataset.dep,
+    nome: el.dataset.nome,
+    cls: el.className,
+    html: el.innerHTML
+  }));
 
   // Períodos
-  const selPer = $('#selPeriodo');
-  selPer.innerHTML = PERIODOS.slice().reverse().map(pk => `<option value="${pk}">${fmtPeriodo(pk)}</option>`).join('');
-  if (state.periodo) selPer.value = state.periodo;
-  selPer.addEventListener('change', e => { state.periodo = e.target.value; renderPaginaAtual(); });
+  $('#selPeriodo').addEventListener('change', e => { state.periodo = e.target.value; renderPaginaAtual(); });
 
   // Escopo
   $$('#segEscopo button').forEach(b => b.addEventListener('click', () => {
@@ -1516,68 +1992,115 @@ function init() {
   $('#selCatSec').addEventListener('change', renderTabelaCatalogo);
   $('#buscaCatProd').addEventListener('input', renderTabelaCatalogo);
 
-  // Hash nav
-  window.addEventListener('hashchange', () => irPara(location.hash.slice(1)));
+  // Admin events
+  if ($('#filtroAdminPapel')) $('#filtroAdminPapel').addEventListener('change', desenharTabelaAdmin);
+  if ($('#btnNovoUsuario')) $('#btnNovoUsuario').addEventListener('click', limparFormAdmin);
+  if ($('#btnAdmLimpar')) $('#btnAdmLimpar').addEventListener('click', limparFormAdmin);
+  $$('#admRoleBtns .adm-role-btn').forEach(b => b.addEventListener('click', () => setAdmRole(b.dataset.role)));
+  if ($('#admUserForm')) {
+    $('#admUserForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const errEl = $('#admFormErr');
+      const btn = $('#btnAdmSalvar');
+      errEl.style.display = 'none';
+      const id = $('#admId').value.trim();
+      const payload = {
+        action: id ? 'update' : 'create',
+        id: id || undefined,
+        nome: $('#admNome').value.trim(),
+        email: $('#admEmail').value.trim(),
+        password: $('#admPass').value,
+        papel: admRoleSel,
+        rca_cod: admRoleSel === 'vendedor' ? $('#admRcaCod').value : null,
+        sup_cod: admRoleSel === 'supervisor' ? (SUP.cod || '342') : null,
+        industrias_permitidas: admRoleSel === 'fornecedor' ? [...admDepsSel] : [],
+        mostrar_vendedores: admRoleSel === 'fornecedor' ? $('#admMostrarVends').checked : true,
+        mostrar_metas: admRoleSel === 'fornecedor' ? $('#admMostrarMetas').checked : true,
+        ativo: $('#admAtivo').checked
+      };
+      btn.disabled = true;
+      btn.textContent = 'Salvando...';
+      try {
+        await callAdminFn(payload);
+        toast(id ? '✔ Usuário atualizado com sucesso!' : '✔ Novo usuário criado e liberado!');
+        limparFormAdmin();
+        await renderAdmin();
+      } catch (err) {
+        errEl.textContent = err.message || 'Erro ao salvar usuário.';
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Salvar Usuário';
+      }
+    });
+  }
 
-  // Relógio e timestamp
+  // Login form & logout events
+  if ($('#btnTogglePass')) {
+    $('#btnTogglePass').addEventListener('click', () => {
+      const inp = $('#loginPass');
+      if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+  }
+  ['#btnLogout', '#btnTopLogout', '#btnHubLogout'].forEach(sel => {
+    const b = $(sel);
+    if (b) b.addEventListener('click', fazerLogout);
+  });
+
+  // Hash nav
+  window.addEventListener('hashchange', () => {
+    if (PERFIL || !SB) irPara(location.hash.slice(1));
+  });
+
+  // Relógio
   const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
   tick(); setInterval(tick, 1000);
-  if (D.geradoEm) {
-    const [d, h] = D.geradoEm.split(' ');
-    $('#geradoEm').textContent = d.split('-').reverse().join('/') + ' às ' + (h || '').slice(0, 5);
-  }
 
   // Botão link fixo 24h
   const LINK_NUVEM = 'https://ArgonBlank.github.io/argon-dashboard/';
   const btnShare = $('#btnShare');
   if (btnShare) {
-    btnShare.style.display = 'inline-flex';
     btnShare.addEventListener('click', () => {
       navigator.clipboard.writeText(LINK_NUVEM);
       toast(`✔ Link fixo 24h copiado:<br><b>${LINK_NUVEM}</b>`, 5000);
     });
   }
 
-  // Botão Atualizar dados (local vs GitHub Pages)
+  // Botão Atualizar dados (local vs Supabase na nuvem)
   $('#btnAtualizar').addEventListener('click', async () => {
     const b = $('#btnAtualizar');
-    if (location.protocol === 'file:') { toast('Para atualizar pelo botão, abra o dashboard pelo <b>iniciar-dashboard.bat</b> (servidor local).'); return; }
     const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     b.classList.add('loading'); b.disabled = true;
-    if (isLocal) {
-      try {
+    try {
+      if (isLocal && (isAdmin() || isSup())) {
         const r = await fetch('/api/atualizar', { method: 'POST' });
         const j = await r.json();
-        if (j.ok) { toast('✔ Planilhas lidas e nuvem atualizada! Recarregando...'); setTimeout(() => location.reload(), 900); }
-        else toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + esc(j.log || '') + '</pre>', 9000);
-      } catch (e) {
-        toast('Servidor local desligado. Abra o <b>iniciar-dashboard.bat</b> para ler novas planilhas.');
-      } finally { b.classList.remove('loading'); b.disabled = false; }
-    } else {
-      try {
-        const r = await fetch(`data/dados.js?t=${Date.now()}`, { cache: 'no-store' });
-        if (!r.ok) throw new Error('Falha ao buscar dados');
-        const txt = await r.text();
-        const m = txt.match(/"geradoEm"\s*:\s*"([^"]+)"/);
-        const novoGerado = m ? m[1] : null;
-        toast(novoGerado && novoGerado !== D.geradoEm ? '✔ Novos dados encontrados na nuvem! Recarregando...' : '✔ Dados sincronizados com a nuvem! Recarregando...');
-        setTimeout(() => {
-          const url = new URL(location.href);
-          url.searchParams.set('v', Date.now());
-          location.replace(url.toString());
-        }, 800);
-      } catch (e) {
-        toast('Não foi possível verificar atualizações na nuvem agora.');
-        b.classList.remove('loading'); b.disabled = false;
+        if (!j.ok) {
+          toast('Erro ao atualizar:<br><pre style="white-space:pre-wrap;font-size:11px">' + esc(j.log || '') + '</pre>', 9000);
+          return;
+        }
       }
+      if (SB) {
+        const { data: dadosNovos, error } = await SB.rpc('get_dashboard_data');
+        if (error) throw error;
+        const antes = D.geradoEm;
+        carregarDados(dadosNovos);
+        aplicarPermissoesUI();
+        configurarHubParaPerfil();
+        renderPaginaAtual();
+        toast(D.geradoEm && D.geradoEm !== antes ? '✔ Novos dados carregados da nuvem!' : '✔ Dados sincronizados com a nuvem!');
+      }
+    } catch (e) {
+      toast('Não foi possível atualizar os dados agora: ' + esc(e.message || ''));
+    } finally {
+      b.classList.remove('loading'); b.disabled = false;
     }
   });
 
-  if (!PERIODOS.length) toast('Nenhum dado carregado. Rode o <b>atualizar-dados.ps1</b>.', 8000);
   iniciarAbertura();
 }
 
-/* ---------------- animação de abertura (Splash + Dashboard) ---------------- */
+/* ---------------- animação de abertura (Splash + Login + Hub + Dashboard) ---------------- */
 function animarNumeroKpi(el, delayMs, durMs = 920) {
   const txt = (el.textContent || '').trim();
   const m = txt.match(/^(.*?)([-]?\d[\d.]*(?:,\d+)?)(.*)$/);
@@ -1673,43 +2196,168 @@ function preencherTooltipsHub() {
 
 let hubJaEntrou = false;
 let hubAtivo = true;
+let entrarNoDashboardRef = null;
+
+function configurarHubParaPerfil() {
+  const grid = $('#introBrandsGrid');
+  const btnGeral = $('#btnHubGeral');
+  const icoEl = $('#btnHubGeralIco');
+  const titEl = $('#btnHubGeralTitle');
+  const subEl = $('#btnHubGeralSub');
+  const hintEl = $('#introHint');
+  if (!grid) return;
+
+  let tilesToShow = [];
+
+  if (isAdmin() || isSup() || !PERFIL) {
+    tilesToShow = HUB_TILES_BASE.slice();
+    if (btnGeral) btnGeral.style.display = 'inline-flex';
+    if (icoEl) icoEl.textContent = '◈';
+    if (titEl) titEl.textContent = 'Visão Geral Consolidada';
+    if (subEl) subEl.textContent = 'Ver total da equipe, metas e todas as indústrias';
+    if (hintEl) hintEl.textContent = 'Ou clique em qualquer indústria acima para abrir o painel exclusivo dela';
+  } else if (isVend()) {
+    const per = getPer();
+    const depsVendidos = new Set();
+    ((per && per.rcaDep) || []).forEach(r => {
+      if ((r.fat || 0) > 0 || (r.ped || 0) > 0) depsVendidos.add(r.dep);
+    });
+    const matchedDeps = new Set();
+    HUB_TILES_BASE.forEach(t => {
+      if (depsVendidos.has(t.dep)) {
+        tilesToShow.push(t);
+        matchedDeps.add(t.dep);
+      }
+    });
+    depsVendidos.forEach(dep => {
+      if (!matchedDeps.has(dep)) {
+        const nm = nomeDep(dep);
+        tilesToShow.push({
+          dep, nome: nm, cls: 'brand-tile brand-text-only',
+          html: `<div class="brand-plate"><span>${esc(nm)}</span></div><span class="brand-tip">${esc(nm)}</span>`
+        });
+      }
+    });
+    if (btnGeral) btnGeral.style.display = 'inline-flex';
+    if (icoEl) icoEl.textContent = '◉';
+    if (titEl) titEl.textContent = 'Minha Ficha & Ranking';
+    if (subEl) subEl.textContent = 'Ver suas metas, desempenho individual e ranking da equipe';
+    if (hintEl) hintEl.textContent = tilesToShow.length
+      ? 'Ou clique em uma das indústrias que você vendeu acima'
+      : 'Clique no botão acima para abrir sua ficha individual e o ranking';
+  } else if (isForn()) {
+    const permDeps = (PERFIL && PERFIL.industrias_permitidas) || [];
+    const seen = new Set();
+    permDeps.forEach(dep => {
+      const matching = HUB_TILES_BASE.filter(t => t.dep === dep);
+      if (matching.length) {
+        // Evitar duplicar "Camil" e "Camil Coqueiro" se preferir, ou mostrar todas as marcas do dep
+        matching.forEach(t => {
+          const k = t.dep + '|' + t.nome;
+          if (!seen.has(k)) { seen.add(k); tilesToShow.push(t); }
+        });
+      } else {
+        const nm = nomeDep(dep);
+        tilesToShow.push({
+          dep, nome: nm, cls: 'brand-tile brand-text-only',
+          html: `<div class="brand-plate"><span>${esc(nm)}</span></div><span class="brand-tip">${esc(nm)}</span>`
+        });
+      }
+    });
+    if (permDeps.length === 1) {
+      if (btnGeral) btnGeral.style.display = 'inline-flex';
+      if (icoEl) icoEl.textContent = '▲';
+      if (titEl) titEl.textContent = `Abrir Painel · ${nomeDep(permDeps[0])}`;
+      if (subEl) subEl.textContent = 'Acessar indicadores, seções e produtos da sua marca';
+      if (hintEl) hintEl.textContent = 'Ou clique diretamente na logo acima';
+    } else {
+      if (btnGeral) btnGeral.style.display = 'none';
+      if (hintEl) hintEl.textContent = 'Clique em uma das suas indústrias acima para abrir o painel exclusivo';
+    }
+  }
+
+  grid.classList.toggle('hub-compact', tilesToShow.length <= 6);
+  grid.innerHTML = tilesToShow.map((t, idx) =>
+    `<button type="button" class="${t.cls}" style="--i:${idx}" data-dep="${esc(t.dep)}" data-nome="${esc(t.nome)}">${t.html}</button>`
+  ).join('');
+
+  $$('#introBrandsGrid .brand-tile').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (entrarNoDashboardRef) entrarNoDashboardRef({ pagina: 'industrias', dep: btn.dataset.dep });
+    });
+  });
+
+  preencherTooltipsHub();
+}
 
 function abrirHubIndustrias() {
   const overlay = $('#introOverlay');
   const stage = $('#introStage');
+  const loginPanel = $('#loginPanel');
   if (!overlay || !stage) return;
   $('#sidebar').classList.remove('open');
-  preencherTooltipsHub();
+  if (loginPanel) loginPanel.style.display = 'none';
+  stage.classList.remove('show-login');
+  configurarHubParaPerfil();
 
-  const total = $$('#introBrandsGrid .brand-tile').length || 15;
+  const total = $$('#introBrandsGrid .brand-tile').length;
   const countEl = $('#introBrandsCount');
   const lblEl = $('#introBrandsLbl');
-  if (lblEl) lblEl.textContent = 'Selecione uma Indústria';
-  if (countEl) countEl.textContent = `${total} marcas`;
+  if (lblEl) lblEl.textContent = isForn() ? 'Suas Indústrias' : isVend() ? 'Indústrias que Você Vendeu' : 'Selecione uma Indústria';
+  if (countEl) countEl.textContent = `${total} ${total === 1 ? 'marca' : 'marcas'}`;
 
   stage.classList.add('show-brands', 'brands-ready', 'hub-interactive');
   overlay.classList.add('hub-reopen');
   overlay.classList.remove('hidden');
   overlay.style.display = 'flex';
-  // Forçar reflow para animar a reabertura
   void overlay.offsetWidth;
   overlay.classList.remove('out');
   document.body.classList.add('intro-lock');
   hubAtivo = true;
 }
 
+async function fazerLogout() {
+  try { if (SB) await SB.auth.signOut(); } catch {}
+  PERFIL = null;
+  SESSION = null;
+  D = {};
+  adminUsersCache = [];
+  Object.keys(charts).forEach(k => { try { charts[k].dispose(); } catch {} delete charts[k]; });
+  hubJaEntrou = false;
+  hubAtivo = true;
+
+  const overlay = $('#introOverlay');
+  const stage = $('#introStage');
+  const loginPanel = $('#loginPanel');
+  if ($('#userCard')) $('#userCard').style.display = 'none';
+  if ($('#btnTopLogout')) $('#btnTopLogout').style.display = 'none';
+  if ($('#loginPass')) $('#loginPass').value = '';
+  if ($('#loginErr')) { $('#loginErr').style.display = 'none'; $('#loginErr').textContent = ''; }
+  if (stage) stage.classList.remove('show-brands', 'brands-ready', 'hub-interactive');
+  if (stage) stage.classList.add('show-login');
+  if (loginPanel) loginPanel.style.display = 'block';
+  if (overlay) {
+    overlay.classList.add('hub-reopen');
+    overlay.classList.remove('hidden', 'out');
+    overlay.style.display = 'flex';
+  }
+  document.body.classList.add('intro-lock');
+  if ($('#loginEmail')) setTimeout(() => $('#loginEmail').focus(), 100);
+}
+
 function iniciarAbertura() {
   const overlay = $('#introOverlay');
   const stage = $('#introStage');
+  const loginPanel = $('#loginPanel');
   const countEl = $('#introBrandsCount');
   const lblEl = $('#introBrandsLbl');
   const statusEl = $('#introStatus');
   const btnGeral = $('#btnHubGeral');
-  const paginaInicial = location.hash.slice(1) || 'geral';
   const reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Botões do dashboard para voltar ao Hub ou ir direto para Visão Geral
   const irParaGeral = () => {
+    if (!paginasPermitidas().includes('geral')) return;
     setEscopoUI('meta');
     if (location.hash !== '#geral') { try { history.replaceState(null, '', '#geral'); } catch {} }
     irPara('geral');
@@ -1722,14 +2370,6 @@ function iniciarAbertura() {
     const b = $(sel);
     if (b) b.addEventListener('click', irParaGeral);
   });
-
-  if (!overlay) {
-    document.body.classList.remove('intro-lock', 'intro-reveal');
-    irPara(paginaInicial);
-    return;
-  }
-
-  preencherTooltipsHub();
 
   const timers = [];
   const agendar = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
@@ -1745,10 +2385,13 @@ function iniciarAbertura() {
 
   const ativarHubInterativo = () => {
     limparTimers();
-    const total = $$('#introBrandsGrid .brand-tile').length || 15;
-    if (stage) stage.classList.add('show-brands', 'brands-ready', 'hub-interactive');
-    if (lblEl) lblEl.textContent = 'Selecione uma Indústria';
-    if (countEl) countEl.textContent = `${total} marcas`;
+    const total = $$('#introBrandsGrid .brand-tile').length;
+    if (stage) {
+      stage.classList.remove('show-login');
+      stage.classList.add('show-brands', 'brands-ready', 'hub-interactive');
+    }
+    if (lblEl) lblEl.textContent = isForn() ? 'Suas Indústrias' : isVend() ? 'Indústrias que Você Vendeu' : 'Selecione uma Indústria';
+    if (countEl) countEl.textContent = `${total} ${total === 1 ? 'marca' : 'marcas'}`;
     if (statusEl) statusEl.textContent = '✔ Tudo pronto';
   };
 
@@ -1758,11 +2401,16 @@ function iniciarAbertura() {
     hubAtivo = false;
     hubJaEntrou = true;
 
+    const perm = paginasPermitidas();
+    if (!perm.includes(pagina)) pagina = perm[0] || 'industrias';
+
     if (pagina === 'industrias' && dep) {
-      setEscopoUI(depNaMeta(dep) ? 'meta' : 'todos');
+      setEscopoUI(isForn() ? 'todos' : (depNaMeta(dep) ? 'meta' : 'todos'));
       state.indSel = dep;
     } else if (pagina === 'geral') {
       setEscopoUI('meta');
+    } else if (pagina === 'vendedores' && isVend()) {
+      state.rcaSel = PERFIL.rca_cod;
     }
 
     const alvoHash = '#' + pagina;
@@ -1790,27 +2438,26 @@ function iniciarAbertura() {
     }, 520);
     revealTimer = setTimeout(finalizarReveal, 1950);
   };
+  entrarNoDashboardRef = entrarNoDashboard;
 
-  // Cliques nas 15 logos das indústrias
-  $$('#introBrandsGrid .brand-tile').forEach(btn => {
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      const dep = btn.dataset.dep;
-      entrarNoDashboard({ pagina: 'industrias', dep });
-    });
-  });
-
-  // Clique no botão Visão Geral Consolidada
+  // Botão principal do Hub (muda conforme o perfil!)
   if (btnGeral) {
     btnGeral.addEventListener('click', e => {
       e.stopPropagation();
-      entrarNoDashboard({ pagina: 'geral' });
+      if (isVend()) {
+        entrarNoDashboard({ pagina: 'vendedores' });
+      } else if (isForn()) {
+        const permDeps = (PERFIL && PERFIL.industrias_permitidas) || [];
+        entrarNoDashboard({ pagina: 'industrias', dep: permDeps[0] || state.indSel });
+      } else {
+        entrarNoDashboard({ pagina: 'geral' });
+      }
     });
   }
 
-  // Tecla ESC: durante abertura pula direto pro Hub pronto; se reaberto, volta pro painel
+  // Tecla ESC no Hub (quando já autenticado)
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !hubAtivo) return;
+    if (e.key !== 'Escape' || !hubAtivo || !PERFIL) return;
     if (stage && !stage.classList.contains('hub-interactive')) {
       ativarHubInterativo();
     } else if (hubJaEntrou) {
@@ -1826,37 +2473,120 @@ function iniciarAbertura() {
     }
   });
 
-  if (reduzido) {
-    ativarHubInterativo();
-    return;
+  const rodarAnimacaoHub = (rapido = false) => {
+    limparTimers();
+    if (loginPanel) loginPanel.style.display = 'none';
+    if (stage) stage.classList.remove('show-login', 'show-brands', 'brands-ready', 'hub-interactive');
+    configurarHubParaPerfil();
+    const total = $$('#introBrandsGrid .brand-tile').length;
+    if (reduzido || total === 0) {
+      ativarHubInterativo();
+      return;
+    }
+    const atraso = rapido ? 120 : 1050;
+    agendar(() => {
+      if (!hubAtivo) return;
+      if (stage) stage.classList.add('show-brands');
+      if (statusEl) statusEl.textContent = isForn() ? 'Carregando suas indústrias...' : isVend() ? 'Carregando suas indústrias vendidas...' : 'Conectando indústrias parceiras...';
+      for (let i = 1; i <= total; i++) {
+        agendar(() => {
+          if (!hubAtivo) return;
+          if (countEl) countEl.textContent = `${String(i).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+        }, 120 + (i - 1) * 58);
+      }
+    }, atraso);
+
+    const durCascata = atraso + 220 + total * 58 + 380;
+    agendar(() => {
+      if (!hubAtivo) return;
+      if (stage) stage.classList.add('brands-ready');
+      if (statusEl) statusEl.textContent = `✔ ${total} ${total === 1 ? 'indústria pronta' : 'indústrias prontas'} para consulta`;
+    }, durCascata);
+
+    agendar(() => {
+      if (!hubAtivo) return;
+      ativarHubInterativo();
+    }, durCascata + 520);
+  };
+
+  const carregarSessaoAutenticada = async (rapido = false) => {
+    const { data: prof, error: pErr } = await SB.rpc('meu_perfil');
+    if (pErr || !prof) throw new Error(pErr?.message || 'Perfil não encontrado ou desativado.');
+    PERFIL = prof;
+    const { data: dados, error: dErr } = await SB.rpc('get_dashboard_data');
+    if (dErr) throw new Error(dErr.message || 'Erro ao carregar dados do painel.');
+    carregarDados(dados);
+    aplicarPermissoesUI();
+    rodarAnimacaoHub(rapido);
+  };
+
+  const mostrarTelaLogin = (imediato = false) => {
+    const abrir = () => {
+      if (stage) stage.classList.add('show-login');
+      if (loginPanel) loginPanel.style.display = 'block';
+      if ($('#loginEmail')) setTimeout(() => $('#loginEmail').focus(), 120);
+    };
+    if (imediato || reduzido) abrir();
+    else agendar(abrir, 980);
+  };
+
+  // Submit do formulário de login
+  const form = $('#loginForm');
+  if (form) {
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = ($('#loginEmail').value || '').trim().toLowerCase();
+      const password = $('#loginPass').value || '';
+      const errEl = $('#loginErr');
+      const btn = $('#btnLoginSubmit');
+      const btnTxt = btn.querySelector('.btn-login-txt');
+      errEl.style.display = 'none';
+      btn.disabled = true;
+      if (btnTxt) btnTxt.textContent = 'Autenticando...';
+      try {
+        const { data, error } = await SB.auth.signInWithPassword({ email, password });
+        if (error) {
+          const msg = (error.message || '').toLowerCase();
+          if (msg.includes('invalid login')) throw new Error('E-mail ou senha incorretos.');
+          throw error;
+        }
+        SESSION = data.session;
+        if (btnTxt) btnTxt.textContent = 'Carregando seu painel...';
+        await carregarSessaoAutenticada(true);
+      } catch (err) {
+        try { await SB.auth.signOut(); } catch {}
+        PERFIL = null; SESSION = null;
+        errEl.textContent = err.message || 'Não foi possível entrar. Verifique seus dados.';
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        if (btnTxt) btnTxt.textContent = 'Entrar no Painel';
+      }
+    });
   }
 
-  // Ato 2: ARGON sobe suavemente e as 15 indústrias entram em cascata
-  agendar(() => {
-    if (!hubAtivo) return;
-    if (stage) stage.classList.add('show-brands');
-    if (statusEl) statusEl.textContent = 'Conectando indústrias parceiras...';
-    const total = $$('#introBrandsGrid .brand-tile').length || 15;
-    for (let i = 1; i <= total; i++) {
-      agendar(() => {
-        if (!hubAtivo) return;
-        if (countEl) countEl.textContent = `${String(i).padStart(2, '0')} / ${total}`;
-      }, 130 + (i - 1) * 62);
-    }
-  }, 1150);
-
-  // Onda final de energia pelas 15 logos
-  agendar(() => {
-    if (!hubAtivo) return;
-    if (stage) stage.classList.add('brands-ready');
-    if (statusEl) statusEl.textContent = '✔ 15 indústrias prontas para consulta';
-  }, 2620);
-
-  // Hub pronto e interativo: revela o botão Visão Geral Consolidada e aguarda escolha
-  agendar(() => {
-    if (!hubAtivo) return;
-    ativarHubInterativo();
-  }, 3220);
+  // Verificar sessão inicial no Supabase
+  if (SB) {
+    SB.auth.getSession().then(async ({ data }) => {
+      if (data && data.session) {
+        SESSION = data.session;
+        try {
+          await carregarSessaoAutenticada(false);
+        } catch (err) {
+          console.warn('Sessão anterior inválida:', err);
+          try { await SB.auth.signOut(); } catch {}
+          mostrarTelaLogin(false);
+        }
+      } else {
+        mostrarTelaLogin(false);
+      }
+    }).catch(() => mostrarTelaLogin(false));
+  } else {
+    // Fallback caso abra sem Supabase configurado
+    carregarDados(window.DADOS || {});
+    aplicarPermissoesUI();
+    rodarAnimacaoHub(false);
+  }
 }
 
 function toast(msg, ms = 4000) {
