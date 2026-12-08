@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARGON · Painel de Metas e Vendas</title>
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="lib/leaflet.css">
+  <link rel="stylesheet" href="css/style.css?v=11">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 30 28H2Z' fill='none' stroke='%2322d3ee' stroke-width='3'/></svg>">
 </head>
 <body class="intro-lock">
@@ -145,6 +146,7 @@
       <a href="#geral" class="nav-item active" data-page="geral"><span class="ico">◈</span> Visão Geral</a>
       <a href="#industrias" class="nav-item" data-page="industrias"><span class="ico">▲</span> Metas &amp; Indústrias</a>
       <a href="#vendedores" class="nav-item" data-page="vendedores"><span class="ico">◉</span> Vendedores (RCA)</a>
+      <a href="#mapa" class="nav-item nav-mapa" data-page="mapa"><span class="ico">◎</span> Mapa Territorial <span class="nav-badge-pe">PE</span></a>
       <a href="#operacoes" class="nav-item" data-page="operacoes"><span class="ico">◫</span> Operações &amp; Produtos</a>
       <a href="#fontes" class="nav-item" data-page="fontes"><span class="ico">⛁</span> Fontes de Dados</a>
       <a href="#admin" class="nav-item nav-admin" data-page="admin" id="navAdmin" style="display:none"><span class="ico">⚙</span> Usuários &amp; Acessos</a>
@@ -344,6 +346,132 @@
       </div>
     </section>
 
+    <!-- ================= MAPA TERRITORIAL (PE / FILIAL CARUARU) ================= -->
+    <section class="page" id="pg-mapa">
+      <!-- Barra dedicada de período e filtros do mapa (preparada para 2025 + 2026) -->
+      <div class="mapa-controls-bar">
+        <div class="mapa-ctrl-row">
+          <div class="mapa-ctrl-group">
+            <span class="mapa-ctrl-lbl">Período do Mapa</span>
+            <div class="seg seg-sm" id="segMapaPerModo">
+              <button type="button" data-v="mes" class="on">Mês</button>
+              <button type="button" data-v="ano">Ano Inteiro</button>
+              <button type="button" data-v="intervalo">Intervalo</button>
+              <button type="button" data-v="tudo">Tudo</button>
+            </div>
+            <select id="selMapaMes" class="select select-sm"></select>
+            <select id="selMapaAno" class="select select-sm" style="display:none"></select>
+            <div class="mapa-range-wrap" id="mapaRangeWrap" style="display:none">
+              <select id="selMapaDe" class="select select-sm"></select>
+              <span class="muted" style="font-size:12px">até</span>
+              <select id="selMapaAte" class="select select-sm"></select>
+            </div>
+            <span class="mapa-per-pill" id="mapaPerResumo">—</span>
+          </div>
+          <div class="mapa-ctrl-group">
+            <div class="seg seg-sm" id="segMapaMetrica">
+              <button type="button" data-v="fat" class="on">Faturamento</button>
+              <button type="button" data-v="ped">Pedidos</button>
+            </div>
+          </div>
+        </div>
+        <div class="mapa-ctrl-row mapa-ctrl-filters">
+          <div class="mapa-search-box">
+            <input type="search" id="buscaMapaCli" class="search search-sm" placeholder="Buscar cód. cliente, nome, cidade ou bairro..." autocomplete="off">
+            <div class="mapa-search-drop" id="mapaSearchDrop"></div>
+          </div>
+          <select id="selMapaCidade" class="select select-sm"></select>
+          <select id="selMapaRca" class="select select-sm"></select>
+          <select id="selMapaDep" class="select select-sm"></select>
+          <button type="button" class="btn-mapa-reset" id="btnMapaLimpar" title="Limpar filtros do mapa">↺ Limpar</button>
+        </div>
+      </div>
+
+      <div class="kpis" id="kpiMapa"></div>
+
+      <!-- Palco Principal do Mapa -->
+      <div class="card mapa-stage-card">
+        <div class="mapa-hud-top">
+          <div class="mapa-quick-jumps" id="mapaQuickJumps">
+            <button type="button" class="jump-chip on" data-jump="PE">✦ Pernambuco</button>
+            <button type="button" class="jump-chip" data-jump="CARUARU">★ Caruaru</button>
+            <button type="button" class="jump-chip" data-jump="GARANHUNS">Garanhuns</button>
+            <button type="button" class="jump-chip" data-jump="GRAVATA">Gravatá</button>
+            <button type="button" class="jump-chip" data-jump="SANTA CRUZ DO CAPIBARIBE">Santa Cruz</button>
+            <button type="button" class="jump-chip" data-jump="SURUBIM">Surubim</button>
+            <button type="button" class="jump-chip" data-jump="BEZERROS">Bezerros</button>
+            <button type="button" class="jump-chip" data-jump="TORITAMA">Toritama</button>
+          </div>
+          <div class="mapa-hud-tools">
+            <div class="seg seg-sm" id="segMapaCamada">
+              <button type="button" data-v="clientes" class="on">● Clientes</button>
+              <button type="button" data-v="calor">◉ Calor</button>
+              <button type="button" data-v="cidades">◎ Cidades</button>
+            </div>
+            <button type="button" class="mapa-tool-btn on" id="btnMapaRotas" title="Exibir ou ocultar linhas animadas de fluxo a partir da Filial Caruaru">⚡ Fluxo Filial</button>
+            <div class="seg seg-sm" id="segMapaEstilo">
+              <button type="button" data-v="dark" class="on">Neon</button>
+              <button type="button" data-v="sat">Satélite</button>
+              <button type="button" data-v="light">Claro</button>
+            </div>
+            <button type="button" class="mapa-tour-btn" id="btnMapaTour" title="Fazer um voo animado pelos Top 10 clientes do período">▶ Tour Top 10</button>
+          </div>
+        </div>
+
+        <div class="mapa-canvas-wrap">
+          <div id="argonMap" class="argon-map"></div>
+          <div class="mapa-radar-sweep" id="mapaRadarSweep"></div>
+          <div class="mapa-float-badge" id="mapaFloatBadge">
+            <span class="pulse"></span>
+            <span id="mapaFloatTxt">Carregando radar territorial...</span>
+          </div>
+          <div class="mapa-legend" id="mapaLegend">
+            <div class="mapa-leg-title">Faixa de Compra no Período</div>
+            <div class="mapa-leg-items">
+              <span><i class="dot-d"></i> Diamante (&ge; R$ 20k)</span>
+              <span><i class="dot-o"></i> Ouro (R$ 5k–20k)</span>
+              <span><i class="dot-p"></i> Prata (R$ 1k–5k)</span>
+              <span><i class="dot-b"></i> Bronze (&lt; R$ 1k)</span>
+              <span><i class="dot-hq"></i> Filial Caruaru</span>
+            </div>
+          </div>
+          <div class="mapa-tour-banner" id="mapaTourBanner" style="display:none">
+            <span class="tour-dot"></span>
+            <span id="mapaTourTxt">Tour Top 10</span>
+            <button type="button" id="btnMapaTourStop">■ Parar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Análises complementares do território -->
+      <div class="grid" style="margin-top:16px">
+        <div class="card span-5">
+          <div class="card-h">
+            <h3>Ranking por Cidade</h3>
+            <span class="tag">clique na cidade para voar no mapa</span>
+          </div>
+          <div class="table-wrap tall" id="tbMapaCidades"></div>
+        </div>
+        <div class="card span-7">
+          <div class="card-h">
+            <h3 id="titMapaChart">Top Cidades por Faturamento</h3>
+            <div class="seg seg-sm" id="segMapaChartModo">
+              <button type="button" data-v="cidades" class="on">Top Cidades</button>
+              <button type="button" data-v="bairros">Top Bairros</button>
+            </div>
+          </div>
+          <div class="chart h-420" id="chMapaGeo"></div>
+        </div>
+        <div class="card span-12">
+          <div class="card-h">
+            <h3>Carteira de Clientes no Período</h3>
+            <span class="tag" id="tagMapaCliCount">clique em um cliente para voar até o ponto e abrir o detalhado</span>
+          </div>
+          <div class="table-wrap tall" id="tbMapaClientes"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= OPERAÇÕES & PRODUTOS ================= -->
     <section class="page" id="pg-operacoes">
       <div class="sub-tabs" id="segOpTab">
@@ -537,11 +665,30 @@
     </section>
   </main>
 
+  <!-- Gaveta Deslizante: Ficha Detalhada do Cliente -->
+  <div class="cli-drawer-backdrop" id="cliDrawerBackdrop"></div>
+  <aside class="cli-drawer" id="cliDrawer" aria-hidden="true">
+    <div class="cli-drawer-head">
+      <div class="cli-drawer-head-l">
+        <div class="cli-drawer-pills" id="cliDrawerPills"></div>
+        <h2 id="cliDrawerTitle">Cliente</h2>
+        <div class="cli-drawer-loc" id="cliDrawerLoc">—</div>
+      </div>
+      <div class="cli-drawer-head-r">
+        <button type="button" class="btn-drawer-fly" id="btnDrawerFly" title="Centralizar este cliente no mapa">◎ Focar</button>
+        <button type="button" class="btn-drawer-close" id="btnDrawerClose" title="Fechar (ESC)">✕</button>
+      </div>
+    </div>
+    <div class="cli-drawer-body" id="cliDrawerBody"></div>
+  </aside>
+
   <div class="toast" id="toast"></div>
 
   <script src="lib/echarts.min.js"></script>
+  <script src="lib/leaflet.min.js"></script>
   <script src="lib/supabase.min.js"></script>
+  <script src="js/geo-pe.js?v=1"></script>
   <script src="js/supabase-config.js?v=8"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="js/app.js?v=11"></script>
 </body>
 </html>
