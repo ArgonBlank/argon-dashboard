@@ -1595,16 +1595,44 @@ let mapaProdCatalogo = null;
 
 const MAPA_TILES = {
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attr: '&copy; OpenStreetMap &copy; CARTO'
+    layers: [
+      {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        attr: '&copy; Esri', maxNativeZoom: 16
+      },
+      {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        attr: '', maxNativeZoom: 16, opacity: 0.92
+      }
+    ]
+  },
+  ruas: {
+    layers: [
+      {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attr: '&copy; OpenStreetMap contributors', maxNativeZoom: 19
+      }
+    ]
   },
   sat: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attr: '&copy; Esri World Imagery'
+    layers: [
+      {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        attr: '&copy; Esri World Imagery', maxNativeZoom: 18
+      },
+      {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        attr: '', maxNativeZoom: 16, opacity: 0.9
+      }
+    ]
   },
   light: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attr: '&copy; OpenStreetMap &copy; CARTO'
+    layers: [
+      {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attr: '&copy; OpenStreetMap contributors', maxNativeZoom: 19
+      }
+    ]
   }
 };
 
@@ -1901,10 +1929,19 @@ function aplicarEstiloBaseMapa(estilo) {
   if (!mapaLeaflet || !window.L) return;
   const cfg = MAPA_TILES[estilo] || MAPA_TILES.dark;
   if (mapaTileLayer) mapaLeaflet.removeLayer(mapaTileLayer);
-  mapaTileLayer = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: 19, subdomains: 'abcd' }).addTo(mapaLeaflet);
+  const grp = L.layerGroup();
+  (cfg.layers || []).forEach(ly => {
+    L.tileLayer(ly.url, {
+      attribution: ly.attr || '',
+      maxZoom: 19,
+      maxNativeZoom: ly.maxNativeZoom || 18,
+      opacity: ly.opacity != null ? ly.opacity : 1
+    }).addTo(grp);
+  });
+  mapaTileLayer = grp.addTo(mapaLeaflet);
   const el = document.getElementById('argonMap');
   if (el) {
-    el.classList.remove('style-dark', 'style-sat', 'style-light');
+    el.classList.remove('style-dark', 'style-ruas', 'style-sat', 'style-light');
     el.classList.add('style-' + estilo);
   }
 }
