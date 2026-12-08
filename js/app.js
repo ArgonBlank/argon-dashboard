@@ -95,9 +95,9 @@ const isForn = () => PERFIL && PERFIL.papel === 'fornecedor';
 const podeVerVendedoresNaInd = () => !PERFIL || isAdmin() || isSup() || (isForn() && !!PERFIL.mostrar_vendedores);
 const podeVerMetasNaInd = () => !PERFIL || isAdmin() || isSup() || isVend() || (isForn() && !!PERFIL.mostrar_metas);
 const paginasPermitidas = () => {
-  if (!PERFIL || isAdmin()) return ['geral', 'industrias', 'vendedores', 'operacoes', 'fontes', 'admin'];
-  if (isSup()) return ['geral', 'industrias', 'vendedores', 'operacoes', 'fontes'];
-  if (isVend()) return ['vendedores', 'industrias'];
+  if (!PERFIL || isAdmin()) return ['geral', 'industrias', 'vendedores', 'mapa', 'operacoes', 'fontes', 'admin'];
+  if (isSup()) return ['geral', 'industrias', 'vendedores', 'mapa', 'operacoes', 'fontes'];
+  if (isVend()) return ['vendedores', 'industrias', 'mapa'];
   if (isForn()) return ['industrias'];
   return ['geral'];
 };
@@ -113,6 +113,10 @@ function carregarDados(novoDados) {
   PERIODOS = D.periodosLista || [];
 
   state.periodo = PERIODOS[PERIODOS.length - 1] || null;
+  state.mapaMes = state.periodo;
+  state.mapaAno = state.periodo ? state.periodo.slice(0, 4) : null;
+  state.mapaDe = PERIODOS[0] || null;
+  state.mapaAte = PERIODOS[PERIODOS.length - 1] || null;
   if (isForn()) {
     state.escopo = 'todos';
     const perm = (PERFIL && PERFIL.industrias_permitidas) || [];
@@ -165,7 +169,21 @@ const state = {
   indSel: IND_LISTA[0]?.cod || null,
   rcaSel: (VEND_LISTA.find(v => !v.ehExterno) || VEND_LISTA[0])?.cod || null,
   rcasSel: [],
-  opTab: 'status'
+  opTab: 'status',
+  mapaPerModo: 'mes',    // 'mes' | 'ano' | 'intervalo' | 'tudo'
+  mapaMes: null,
+  mapaAno: null,
+  mapaDe: null,
+  mapaAte: null,
+  mapaMetrica: 'fat',    // 'fat' | 'ped'
+  mapaCamada: 'clientes',// 'clientes' | 'calor' | 'cidades'
+  mapaEstilo: 'dark',    // 'dark' | 'sat' | 'light'
+  mapaRotas: true,
+  mapaChartModo: 'cidades',
+  mapaCidade: '',
+  mapaRca: '',
+  mapaDep: '',
+  mapaCliAtivo: null
 };
 
 function getPer(pk = state.periodo) {
@@ -238,7 +256,10 @@ function chart(id, opt) {
   c.setOption({ ...BASE, ...bootOpt, ...opt, tooltip: { ...BASE.tooltip, ...(opt.tooltip || {}) } }, true);
   return c;
 }
-window.addEventListener('resize', () => Object.values(charts).forEach(c => c.resize()));
+window.addEventListener('resize', () => {
+  Object.values(charts).forEach(c => c.resize());
+  if (mapaLeaflet) mapaLeaflet.invalidateSize();
+});
 
 /* ---------------- KPIs ---------------- */
 function renderKpis(el, lista) {
@@ -1557,6 +1578,936 @@ function renderTabelaProdsRca() {
 }
 
 /* =====================================================================
+   3B. MAPA TERRITORIAL (PE / FILIAL CARUARU)
+   ===================================================================== */
+let mapaLeaflet = null;
+let mapaTileLayer = null;
+let mapaLayerHq = null;
+let mapaLayerRotas = null;
+let mapaLayerPts = null;
+let mapaClientesCache = [];
+let mapaClientesByCod = {};
+let mapaMarkersByCod = {};
+let mapaTourTimer = null;
+let mapaTourAtivo = false;
+let mapaPrimeiroBoot = true;
+let mapaProdCatalogo = null;
+
+const MAPA_TILES = {
+  dark: {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attr: '&copy; OpenStreetMap &copy; CARTO'
+  },
+  sat: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attr: '&copy; Esri World Imagery'
+  },
+  light: {
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attr: '&copy; OpenStreetMap &copy; CARTO'
+  }
+};
+
+function getProdCatalogoMapa() {
+  if (mapaProdCatalogo && mapaProdCatalogo._src === D.geradoEm) return mapaProdCatalogo.map;
+  const map = {};
+  PERIODOS.forEach(pk => {
+    const per = D.periodos && D.periodos[pk];
+    if (!per) return;
+    (per.produtos || []).forEach(p => {
+      if (!map[p.cod]) map[p.cod] = { desc: p.desc, dep: p.dep, sec: p.sec, marca: p.marca };
+    });
+  });
+  mapaProdCatalogo = { _src: D.geradoEm, map };
+  return map;
+}
+
+function getMapaPeriodosKeys() {
+  if (!PERIODOS.length) return [];
+  if (state.mapaPerModo === 'mes') {
+    const m = (state.mapaMes && PERIODOS.includes(state.mapaMes)) ? state.mapaMes : PERIODOS[PERIODOS.length - 1];
+    return [m];
+  }
+  if (state.mapaPerModo === 'ano') {
+    const anos = [...new Set(PERIODOS.map(pk => pk.slice(0, 4)))].sort();
+    const a = (state.mapaAno && anos.includes(state.mapaAno)) ? state.mapaAno : anos[anos.length - 1];
+    return PERIODOS.filter(pk => pk.startsWith(a + '-'));
+  }
+  if (state.mapaPerModo === 'intervalo') {
+    const de = state.mapaDe || PERIODOS[0];
+    const ate = state.mapaAte || PERIODOS[PERIODOS.length - 1];
+    const lo = de <= ate ? de : ate;
+    const hi = de <= ate ? ate : de;
+    return PERIODOS.filter(pk => pk >= lo && pk <= hi);
+  }
+  return PERIODOS.slice();
+}
+
+function getMapaPeriodoLabel(keys) {
+  if (!keys.length) return 'Sem período';
+  if (keys.length === 1) return fmtPeriodo(keys[0]);
+  if (state.mapaPerModo === 'ano') return `Ano ${keys[0].slice(0, 4)} (${keys.length} ${keys.length === 1 ? 'mês' : 'meses'})`;
+  return `${fmtPeriodoCurto(keys[0])} a ${fmtPeriodoCurto(keys[keys.length - 1])} (${keys.length} meses)`;
+}
+
+function tierCliente(val) {
+  if (val >= 20000) return { id: 'diamante', label: 'Diamante', cor: '#34d399', cls: 'ok' };
+  if (val >= 5000)  return { id: 'ouro',     label: 'Ouro',     cor: '#22d3ee', cls: 'info' };
+  if (val >= 1000)  return { id: 'prata',    label: 'Prata',    cor: '#a78bfa', cls: 'violet' };
+  return { id: 'bronze', label: 'Bronze', cor: '#60a5fa', cls: 'muted' };
+}
+
+function popularControlesMapa() {
+  const selMes = $('#selMapaMes');
+  const selAno = $('#selMapaAno');
+  const selDe = $('#selMapaDe');
+  const selAte = $('#selMapaAte');
+  const rangeWrap = $('#mapaRangeWrap');
+
+  if (!state.mapaMes || !PERIODOS.includes(state.mapaMes)) state.mapaMes = state.periodo || PERIODOS[PERIODOS.length - 1] || null;
+  const anos = [...new Set(PERIODOS.map(pk => pk.slice(0, 4)))].sort().reverse();
+  if (!state.mapaAno || !anos.includes(state.mapaAno)) state.mapaAno = anos[0] || null;
+  if (!state.mapaDe || !PERIODOS.includes(state.mapaDe)) state.mapaDe = PERIODOS[0] || null;
+  if (!state.mapaAte || !PERIODOS.includes(state.mapaAte)) state.mapaAte = PERIODOS[PERIODOS.length - 1] || null;
+
+  if (selMes) {
+    selMes.innerHTML = PERIODOS.slice().reverse().map(pk => `<option value="${pk}">${fmtPeriodo(pk)}</option>`).join('');
+    if (state.mapaMes) selMes.value = state.mapaMes;
+    selMes.style.display = state.mapaPerModo === 'mes' ? '' : 'none';
+  }
+  if (selAno) {
+    selAno.innerHTML = anos.map(a => {
+      const n = PERIODOS.filter(pk => pk.startsWith(a + '-')).length;
+      return `<option value="${a}">Ano ${a} (${n} ${n === 1 ? 'mês' : 'meses'})</option>`;
+    }).join('');
+    if (state.mapaAno) selAno.value = state.mapaAno;
+    selAno.style.display = state.mapaPerModo === 'ano' ? '' : 'none';
+  }
+  if (selDe && selAte && rangeWrap) {
+    const opts = PERIODOS.map(pk => `<option value="${pk}">${fmtPeriodoCurto(pk)}</option>`).join('');
+    selDe.innerHTML = opts;
+    selAte.innerHTML = opts;
+    if (state.mapaDe) selDe.value = state.mapaDe;
+    if (state.mapaAte) selAte.value = state.mapaAte;
+    rangeWrap.style.display = state.mapaPerModo === 'intervalo' ? 'inline-flex' : 'none';
+  }
+
+  $$('#segMapaPerModo button').forEach(b => b.classList.toggle('on', b.dataset.v === state.mapaPerModo));
+  $$('#segMapaMetrica button').forEach(b => b.classList.toggle('on', b.dataset.v === state.mapaMetrica));
+  $$('#segMapaCamada button').forEach(b => b.classList.toggle('on', b.dataset.v === state.mapaCamada));
+  $$('#segMapaEstilo button').forEach(b => b.classList.toggle('on', b.dataset.v === state.mapaEstilo));
+  $$('#segMapaChartModo button').forEach(b => b.classList.toggle('on', b.dataset.v === state.mapaChartModo));
+  if ($('#btnMapaRotas')) $('#btnMapaRotas').classList.toggle('on', state.mapaRotas);
+
+  // Select RCA (escondido para perfil vendedor pois só vê os próprios clientes)
+  const selRca = $('#selMapaRca');
+  if (selRca) {
+    if (isVend()) {
+      selRca.style.display = 'none';
+      state.mapaRca = '';
+    } else {
+      selRca.style.display = '';
+      const curR = state.mapaRca;
+      const vList = VEND_LISTA.slice().sort((a, b) => (!!a.ehExterno - !!b.ehExterno) || a.nome.localeCompare(b.nome, 'pt-BR'));
+      selRca.innerHTML = '<option value="">Todos os vendedores (equipe)</option>' +
+        vList.map(v => `<option value="${v.cod}">${esc(v.nome)} (${v.cod})${v.ehExterno ? ' · Externo' : v.ehSupervisorRca ? ' · Sup.' : ''}</option>`).join('');
+      selRca.value = vList.some(v => v.cod === curR) ? curR : '';
+    }
+  }
+
+  // Select Indústria / Departamento
+  const selDep = $('#selMapaDep');
+  if (selDep) {
+    const curD = state.mapaDep;
+    const allDeps = [];
+    const seen = new Set();
+    IND_LISTA.forEach(i => { seen.add(i.cod); allDeps.push({ cod: i.cod, nome: i.nome, naMeta: true }); });
+    if (state.escopo === 'todos') {
+      Object.values(DEP_MAP).forEach(d => {
+        if (!seen.has(d.cod)) { seen.add(d.cod); allDeps.push({ cod: d.cod, nome: d.nome, naMeta: false }); }
+      });
+    }
+    selDep.innerHTML = '<option value="">Todas as indústrias</option>' +
+      allDeps.map(d => `<option value="${d.cod}">${d.cod} · ${esc(d.nome)}</option>`).join('');
+    selDep.value = allDeps.some(d => d.cod === curD) ? curD : '';
+    if (!selDep.value) state.mapaDep = '';
+  }
+}
+
+function agregarClientesMapa() {
+  const keys = getMapaPeriodosKeys();
+  const cat = D.clientesCatalogo || {};
+  const geo = window.ARGON_GEO;
+  const rcaF = state.mapaRca;
+  const depF = state.mapaDep;
+  const acc = {};
+
+  keys.forEach(pk => {
+    const per = D.periodos && D.periodos[pk];
+    if (!per || !per.clientes) return;
+    per.clientes.forEach(c => {
+      const rds = c.rd || [];
+      let f = 0, p = 0, dv = 0, bn = 0, ps = 0, qt = 0;
+      const rcaLocal = {};
+      const depLocal = {};
+
+      for (let i = 0; i < rds.length; i++) {
+        const t = rds[i];
+        const rca = t[0], dep = t[1];
+        if (rcaF ? (rca !== rcaF) : !rcaPermitido(rca)) continue;
+        if (depF ? (dep !== depF) : !depPermitido(dep)) continue;
+        const fv = t[2] || 0, pv = t[3] || 0, dvv = t[4] || 0, bnv = t[5] || 0, psv = t[6] || 0, qtv = t[7] || 0;
+        f += fv; p += pv; dv += dvv; bn += bnv; ps += psv; qt += qtv;
+
+        if (!rcaLocal[rca]) rcaLocal[rca] = [0, 0, 0];
+        rcaLocal[rca][0] += fv; rcaLocal[rca][1] += pv; rcaLocal[rca][2] += dvv;
+        if (!depLocal[dep]) depLocal[dep] = [0, 0, 0];
+        depLocal[dep][0] += fv; depLocal[dep][1] += pv; depLocal[dep][2] += dvv;
+      }
+
+      if (f <= 0 && p <= 0 && dv <= 0) return;
+
+      let obj = acc[c.cod];
+      if (!obj) {
+        const info = cat[c.cod] || {};
+        const pos = geo ? geo.resolverCoordenadaCliente(c.cod, info.c, info.b) : { lat: -8.2833, lng: -35.9761, cidadeKey: 'CARUARU', cidadeNome: info.c || '—', bairroNome: info.b || '—', precisao: 'fallback' };
+        obj = {
+          cod: c.cod,
+          nomeReal: info.n || '',
+          nome: info.n || `Cliente #${c.cod}`,
+          cidadeRaw: info.c || '',
+          bairroRaw: info.b || '',
+          cidadeKey: pos.cidadeKey,
+          cidade: pos.cidadeNome,
+          bairro: pos.bairroNome,
+          lat: pos.lat,
+          lng: pos.lng,
+          precisao: pos.precisao,
+          fat: 0, ped: 0, dev: 0, bon: 0, peso: 0, qtd: 0,
+          nfs: 0, peds: 0, mix: 0, ult: '',
+          porRca: {}, porDep: {}, topProds: {}, porPer: {}
+        };
+        acc[c.cod] = obj;
+      }
+
+      obj.fat += f; obj.ped += p; obj.dev += dv; obj.bon += bn; obj.peso += ps; obj.qtd += qt;
+      obj.nfs += c.nfs || 0;
+      obj.peds += c.peds || 0;
+      obj.mix = Math.max(obj.mix, c.mix || 0);
+      if (c.ult && c.ult > obj.ult) obj.ult = c.ult;
+
+      if (!obj.porPer[pk]) obj.porPer[pk] = { fat: 0, ped: 0 };
+      obj.porPer[pk].fat += f;
+      obj.porPer[pk].ped += p;
+
+      Object.entries(rcaLocal).forEach(([rk, arr]) => {
+        if (!obj.porRca[rk]) obj.porRca[rk] = { fat: 0, ped: 0, dev: 0 };
+        obj.porRca[rk].fat += arr[0]; obj.porRca[rk].ped += arr[1]; obj.porRca[rk].dev += arr[2];
+      });
+      Object.entries(depLocal).forEach(([dk, arr]) => {
+        if (!obj.porDep[dk]) obj.porDep[dk] = { fat: 0, ped: 0, dev: 0 };
+        obj.porDep[dk].fat += arr[0]; obj.porDep[dk].ped += arr[1]; obj.porDep[dk].dev += arr[2];
+      });
+
+      (c.top || []).forEach(tp => {
+        const pCod = tp[0], pFat = tp[1] || 0, pQtd = tp[2] || 0, pDep = tp[3], pRca = tp[4];
+        if (rcaF ? (pRca !== rcaF) : !rcaPermitido(pRca)) return;
+        if (depF ? (pDep !== depF) : !depPermitido(pDep)) return;
+        if (!obj.topProds[pCod]) obj.topProds[pCod] = { cod: pCod, dep: pDep, fat: 0, qtd: 0 };
+        obj.topProds[pCod].fat += pFat;
+        obj.topProds[pCod].qtd += pQtd;
+      });
+    });
+  });
+
+  // Lista base (antes do filtro de cidade) para popular o dropdown de cidades
+  const baseLista = Object.values(acc);
+  const cidadesCount = {};
+  baseLista.forEach(c => {
+    if (!cidadesCount[c.cidadeKey]) cidadesCount[c.cidadeKey] = { key: c.cidadeKey, nome: c.cidade, qtd: 0, val: 0 };
+    cidadesCount[c.cidadeKey].qtd++;
+    cidadesCount[c.cidadeKey].val += state.mapaMetrica === 'ped' ? c.ped : c.fat;
+  });
+  const cidadesOrd = Object.values(cidadesCount).sort((a, b) => b.val - a.val);
+
+  const selCid = $('#selMapaCidade');
+  if (selCid) {
+    const curC = state.mapaCidade;
+    selCid.innerHTML = `<option value="">Todas as cidades (${cidadesOrd.length})</option>` +
+      cidadesOrd.map(ci => `<option value="${esc(ci.key)}">${esc(ci.nome)} (${ci.qtd} cli · ${brlC(ci.val)})</option>`).join('');
+    selCid.value = cidadesOrd.some(ci => ci.key === curC) ? curC : '';
+    if (!selCid.value) state.mapaCidade = '';
+  }
+
+  // Filtrar por cidade selecionada e ordenar pela métrica
+  const campo = state.mapaMetrica === 'ped' ? 'ped' : 'fat';
+  const filtrados = baseLista
+    .filter(c => !state.mapaCidade || c.cidadeKey === state.mapaCidade)
+    .filter(c => c[campo] > 0 || c.fat > 0 || c.ped > 0)
+    .sort((a, b) => (b[campo] - a[campo]) || (b.fat - a.fat));
+
+  const totVal = filtrados.reduce((s, c) => s + c[campo], 0);
+  filtrados.forEach((c, idx) => {
+    c.valorMetrica = c[campo];
+    c.rank = idx + 1;
+    c.share = totVal > 0 ? c[campo] / totVal : 0;
+    c.tier = tierCliente(c[campo]);
+    const rcaEnts = Object.entries(c.porRca).sort((a, b) => (b[1][campo] || b[1].fat) - (a[1][campo] || a[1].fat));
+    c.rcaPrincipal = rcaEnts.length ? rcaEnts[0][0] : '';
+  });
+
+  return { keys, lista: filtrados, baseLista, totVal };
+}
+
+function garantirMapaLeaflet() {
+  if (mapaLeaflet || !window.L) return mapaLeaflet;
+  const el = document.getElementById('argonMap');
+  if (!el) return null;
+
+  mapaLeaflet = L.map(el, {
+    center: [-8.34, -36.18],
+    zoom: 9,
+    minZoom: 4,
+    maxZoom: 18,
+    zoomControl: true,
+    preferCanvas: false
+  });
+
+  aplicarEstiloBaseMapa(state.mapaEstilo);
+  mapaLayerRotas = L.layerGroup().addTo(mapaLeaflet);
+  mapaLayerPts = L.layerGroup().addTo(mapaLeaflet);
+  mapaLayerHq = L.layerGroup().addTo(mapaLeaflet);
+
+  // Marcador permanente da Filial Caruaru (pulsante)
+  const hq = window.ARGON_GEO ? window.ARGON_GEO.FILIAL_CARUARU : { lat: -8.2833, lng: -35.9761, nome: 'Filial Caruaru' };
+  const hqIcon = L.divIcon({
+    className: '',
+    html: '<div class="hq-beacon-wrap"><span class="hq-ring"></span><span class="hq-ring r2"></span><span class="hq-core"></span></div>',
+    iconSize: [32, 32],
+    iconAnchor: [16, 16]
+  });
+  L.marker([hq.lat, hq.lng], { icon: hqIcon, zIndexOffset: 900 })
+    .bindTooltip(`<div class="mtip-card" style="--tip-c:#fbbf24"><div class="mtip-top"><span class="mtip-cod" style="color:#fbbf24;background:rgba(251,191,36,.16)">★ BASE OPERACIONAL</span></div><div class="mtip-name">${hq.nome}</div><div class="mtip-loc">Polo Agreste · Pernambuco</div></div>`, {
+      className: 'argon-map-tip', direction: 'top', offset: [0, -14]
+    })
+    .on('click', () => voarParaLocal('CARUARU'))
+    .addTo(mapaLayerHq);
+
+  return mapaLeaflet;
+}
+
+function aplicarEstiloBaseMapa(estilo) {
+  state.mapaEstilo = estilo;
+  if (!mapaLeaflet || !window.L) return;
+  const cfg = MAPA_TILES[estilo] || MAPA_TILES.dark;
+  if (mapaTileLayer) mapaLeaflet.removeLayer(mapaTileLayer);
+  mapaTileLayer = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: 19, subdomains: 'abcd' }).addTo(mapaLeaflet);
+  const el = document.getElementById('argonMap');
+  if (el) {
+    el.classList.remove('style-dark', 'style-sat', 'style-light');
+    el.classList.add('style-' + estilo);
+  }
+}
+
+function dispararRadarSweep() {
+  const sw = $('#mapaRadarSweep');
+  if (!sw) return;
+  sw.classList.remove('active');
+  void sw.offsetWidth;
+  sw.classList.add('active');
+}
+
+function gerarArcoBezier(lat1, lng1, lat2, lng2, steps = 22) {
+  const dLat = lat2 - lat1;
+  const dLng = lng2 - lng1;
+  const dist = Math.hypot(dLat, dLng);
+  const midLat = (lat1 + lat2) / 2 + dist * 0.16;
+  const midLng = (lng1 + lng2) / 2 - dLat * 0.08;
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    pts.push([
+      u * u * lat1 + 2 * u * t * midLat + t * t * lat2,
+      u * u * lng1 + 2 * u * t * midLng + t * t * lng2
+    ]);
+  }
+  return pts;
+}
+
+function tooltipClienteHTML(c) {
+  const lblMet = state.mapaMetrica === 'ped' ? 'Pedidos no período' : 'Comprado no período';
+  const rcaTxt = c.rcaPrincipal ? `RCA ${c.rcaPrincipal} · ${esc(nomeRca(c.rcaPrincipal))}` : '—';
+  return `<div class="mtip-card" style="--tip-c:${c.tier.cor}">
+    <div class="mtip-top">
+      <span class="mtip-cod">Cód. ${esc(c.cod)}</span>
+      <span class="mtip-tier">#${c.rank} · ${c.tier.label}</span>
+    </div>
+    <div class="mtip-name">${esc(c.nome)}</div>
+    <div class="mtip-loc">📍 ${esc(c.cidade)}${c.bairro && c.bairro !== 'Não informado' ? ' · ' + esc(c.bairro) : ''}</div>
+    <div class="mtip-val-box">
+      <span class="mtip-val-lbl">${lblMet}</span>
+      <span class="mtip-val">${brl2(c.valorMetrica)}</span>
+    </div>
+    <div class="mtip-foot">
+      <span style="color:#9fb3c8">${rcaTxt}</span>
+      <span>Clique p/ detalhar →</span>
+    </div>
+  </div>`;
+}
+
+function voarParaLocal(alvo) {
+  if (!mapaLeaflet) return;
+  $$('#mapaQuickJumps .jump-chip').forEach(b => b.classList.toggle('on', b.dataset.jump === alvo));
+  if (alvo === 'PE') {
+    mapaLeaflet.flyTo([-8.35, -36.22], 8, { duration: 1.05, easeLinearity: 0.25 });
+    return;
+  }
+  const geo = window.ARGON_GEO;
+  const cInfo = geo && geo.resolverCidade(alvo);
+  if (cInfo) {
+    const zoom = cInfo.key === 'CARUARU' ? 13 : 12;
+    mapaLeaflet.flyTo([cInfo.lat, cInfo.lng], zoom, { duration: 1.05, easeLinearity: 0.25 });
+  }
+}
+
+function pararTourMapa() {
+  mapaTourAtivo = false;
+  clearTimeout(mapaTourTimer);
+  const btn = $('#btnMapaTour');
+  const ban = $('#mapaTourBanner');
+  if (btn) { btn.classList.remove('playing'); btn.textContent = '▶ Tour Top 10'; }
+  if (ban) ban.style.display = 'none';
+}
+
+function iniciarTourMapa() {
+  if (mapaTourAtivo) { pararTourMapa(); return; }
+  const top10 = mapaClientesCache.slice(0, 10);
+  if (!top10.length || !mapaLeaflet) { toast('Nenhum cliente visível para iniciar o tour.'); return; }
+  if (state.mapaCamada !== 'clientes') {
+    state.mapaCamada = 'clientes';
+    $$('#segMapaCamada button').forEach(b => b.classList.toggle('on', b.dataset.v === 'clientes'));
+    desenharCamadasMapa();
+  }
+  fecharDetalheCliente();
+  mapaTourAtivo = true;
+  const btn = $('#btnMapaTour');
+  const ban = $('#mapaTourBanner');
+  if (btn) { btn.classList.add('playing'); btn.textContent = '■ Parar Tour'; }
+  if (ban) ban.style.display = 'inline-flex';
+
+  let idx = 0;
+  const passo = () => {
+    if (!mapaTourAtivo) return;
+    if (idx >= top10.length) {
+      pararTourMapa();
+      voarParaLocal('PE');
+      toast('✔ Tour Top 10 concluído!');
+      return;
+    }
+    const c = top10[idx];
+    const txt = $('#mapaTourTxt');
+    if (txt) txt.innerHTML = `<b>#${c.rank}</b> · Cód. ${esc(c.cod)} · ${esc(c.cidade)} · <b style="color:#22d3ee">${brl(c.valorMetrica)}</b>`;
+    mapaLeaflet.flyTo([c.lat, c.lng], c.cidadeKey === 'CARUARU' ? 14 : 12, { duration: 1.15, easeLinearity: 0.25 });
+    const mk = mapaMarkersByCod[c.cod];
+    if (mk) {
+      setTimeout(() => { if (mapaTourAtivo && mk) mk.openTooltip(); }, 650);
+    }
+    idx++;
+    mapaTourTimer = setTimeout(passo, 3800);
+  };
+  passo();
+}
+
+function desenharCamadasMapa() {
+  if (!mapaLeaflet || !mapaLayerPts || !mapaLayerRotas) return;
+  mapaLayerPts.clearLayers();
+  mapaLayerRotas.clearLayers();
+  mapaMarkersByCod = {};
+
+  const lista = mapaClientesCache;
+  const geo = window.ARGON_GEO;
+  const hq = geo ? geo.FILIAL_CARUARU : { lat: -8.2833, lng: -35.9761 };
+
+  // Agrupar por cidade para rotas e modo Cidades
+  const porCid = {};
+  lista.forEach(c => {
+    if (!porCid[c.cidadeKey]) {
+      const ci = geo && geo.resolverCidade(c.cidadeKey);
+      porCid[c.cidadeKey] = {
+        key: c.cidadeKey, nome: c.cidade,
+        lat: ci ? ci.lat : c.lat, lng: ci ? ci.lng : c.lng,
+        qtd: 0, fat: 0, ped: 0, dev: 0, val: 0
+      };
+    }
+    const g = porCid[c.cidadeKey];
+    g.qtd++; g.fat += c.fat; g.ped += c.ped; g.dev += c.dev; g.val += c.valorMetrica;
+  });
+  const cidadesArr = Object.values(porCid).sort((a, b) => b.val - a.val);
+
+  // Linhas animadas de fluxo a partir da Filial Caruaru
+  if (state.mapaRotas && cidadesArr.length) {
+    const topFluxo = cidadesArr.filter(ci => ci.key !== 'CARUARU' && ci.key !== 'SEM_CIDADE' && ci.lat > -12).slice(0, 18);
+    const maxC = Math.max(...topFluxo.map(x => x.val), 1);
+    topFluxo.forEach(ci => {
+      const peso = 1.2 + Math.sqrt(ci.val / maxC) * 2.6;
+      const pts = gerarArcoBezier(hq.lat, hq.lng, ci.lat, ci.lng, 20);
+      L.polyline(pts, {
+        color: '#22d3ee', weight: peso, opacity: 0.42,
+        className: 'argon-flow-line', interactive: false
+      }).addTo(mapaLayerRotas);
+    });
+  }
+
+  if (!lista.length) return;
+  const maxV = Math.max(...lista.map(c => c.valorMetrica), 1);
+
+  if (state.mapaCamada === 'clientes') {
+    // Renderizar do menor para o maior para que os maiores fiquem por cima!
+    const rev = lista.slice().reverse();
+    rev.forEach((c, idx) => {
+      const ratio = Math.sqrt(Math.max(0, c.valorMetrica) / maxV);
+      const sz = Math.round(9 + ratio * 13); // 9px a 22px
+      const isVip = c.rank <= 12;
+      const delayMs = Math.min(480, Math.round((idx / Math.max(1, rev.length)) * 380));
+      const html = `<div class="cli-pin-wrap${state.mapaCliAtivo === c.cod ? ' active' : ''}" style="width:${sz}px;height:${sz}px;--pin-c:${c.tier.cor};--pd:${delayMs}ms">` +
+        (isVip ? '<span class="cli-pin-vip-ring"></span>' : '') +
+        `<span class="cli-pin-dot"></span></div>`;
+      const icon = L.divIcon({ className: '', html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
+      const mk = L.marker([c.lat, c.lng], { icon, zIndexOffset: isVip ? 500 + (20 - c.rank) * 10 : Math.round(ratio * 300) });
+      mk.bindTooltip(tooltipClienteHTML(c), {
+        className: 'argon-map-tip', direction: 'top', offset: [0, -sz / 2 - 4], sticky: false
+      });
+      mk.on('click', () => {
+        pararTourMapa();
+        abrirDetalheCliente(c.cod, false);
+      });
+      mk.addTo(mapaLayerPts);
+      mapaMarkersByCod[c.cod] = mk;
+    });
+  } else if (state.mapaCamada === 'calor') {
+    lista.slice().reverse().forEach(c => {
+      const ratio = Math.sqrt(Math.max(0, c.valorMetrica) / maxV);
+      const rOuter = 14 + ratio * 28;
+      const rInner = 6 + ratio * 12;
+      L.circleMarker([c.lat, c.lng], {
+        radius: rOuter, stroke: false, fillColor: c.tier.cor, fillOpacity: 0.16, interactive: false
+      }).addTo(mapaLayerPts);
+      const cm = L.circleMarker([c.lat, c.lng], {
+        radius: rInner, stroke: true, color: '#fff', weight: 0.8, opacity: 0.45,
+        fillColor: c.tier.cor, fillOpacity: 0.62
+      });
+      cm.bindTooltip(tooltipClienteHTML(c), { className: 'argon-map-tip', direction: 'top', offset: [0, -8] });
+      cm.on('click', () => { pararTourMapa(); abrirDetalheCliente(c.cod, false); });
+      cm.addTo(mapaLayerPts);
+      mapaMarkersByCod[c.cod] = cm;
+    });
+  } else if (state.mapaCamada === 'cidades') {
+    const maxCid = Math.max(...cidadesArr.map(x => x.val), 1);
+    cidadesArr.slice().reverse().forEach(ci => {
+      const ratio = Math.sqrt(Math.max(0, ci.val) / maxCid);
+      const sz = Math.round(36 + ratio * 40);
+      const html = `<div class="city-bubble" style="width:${sz}px;height:${sz}px">
+        <span class="city-bubble-v">${brlC(ci.val).replace('R$ ', '')}</span>
+        <span class="city-bubble-n">${esc(ci.nome)}</span>
+      </div>`;
+      const icon = L.divIcon({ className: '', html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
+      const mk = L.marker([ci.lat, ci.lng], { icon, zIndexOffset: Math.round(ratio * 400) });
+      mk.bindTooltip(`<div class="mtip-card" style="--tip-c:#22d3ee">
+        <div class="mtip-top"><span class="mtip-cod">${ci.qtd} clientes</span><span class="mtip-tier">Polo Municipal</span></div>
+        <div class="mtip-name">${esc(ci.nome)}</div>
+        <div class="mtip-val-box"><span class="mtip-val-lbl">Total no período</span><span class="mtip-val">${brl2(ci.val)}</span></div>
+        <div class="mtip-foot"><span>Ticket médio: ${brl(ci.qtd ? ci.val / ci.qtd : 0)}</span><span>Clique p/ dar zoom →</span></div>
+      </div>`, { className: 'argon-map-tip', direction: 'top', offset: [0, -sz / 2 - 4] });
+      mk.on('click', () => {
+        state.mapaCamada = 'clientes';
+        $$('#segMapaCamada button').forEach(b => b.classList.toggle('on', b.dataset.v === 'clientes'));
+        desenharCamadasMapa();
+        voarParaLocal(ci.key);
+      });
+      mk.addTo(mapaLayerPts);
+    });
+  }
+}
+
+function renderMapa() {
+  popularControlesMapa();
+  const res = agregarClientesMapa();
+  mapaClientesCache = res.lista;
+  mapaClientesByCod = Object.fromEntries(res.lista.map(c => [c.cod, c]));
+
+  const perLabel = getMapaPeriodoLabel(res.keys);
+  if ($('#mapaPerResumo')) $('#mapaPerResumo').textContent = perLabel;
+
+  // Estatísticas de cidades e bairros
+  const cidMap = {}, baiMap = {};
+  let totFat = 0, totPed = 0, totDev = 0;
+  res.lista.forEach(c => {
+    totFat += c.fat; totPed += c.ped; totDev += c.dev;
+    if (!cidMap[c.cidadeKey]) cidMap[c.cidadeKey] = { key: c.cidadeKey, nome: c.cidade, clis: 0, fat: 0, ped: 0, dev: 0, val: 0 };
+    const cm = cidMap[c.cidadeKey];
+    cm.clis++; cm.fat += c.fat; cm.ped += c.ped; cm.dev += c.dev; cm.val += c.valorMetrica;
+
+    const bk = `${c.cidade} · ${c.bairro}`;
+    if (!baiMap[bk]) baiMap[bk] = { nome: bk, cidade: c.cidade, cidadeKey: c.cidadeKey, bairro: c.bairro, clis: 0, fat: 0, ped: 0, val: 0 };
+    const bm = baiMap[bk];
+    bm.clis++; bm.fat += c.fat; bm.ped += c.ped; bm.val += c.valorMetrica;
+  });
+
+  const cidadesList = Object.values(cidMap).sort((a, b) => b.val - a.val);
+  const bairrosList = Object.values(baiMap).sort((a, b) => b.val - a.val);
+  const topCid = cidadesList[0];
+  const ticketMedio = res.lista.length ? res.totVal / res.lista.length : 0;
+  const caruaruObj = cidMap['CARUARU'];
+  const pctCaruaru = (caruaruObj && res.totVal > 0) ? caruaruObj.val / res.totVal : null;
+
+  renderKpis($('#kpiMapa'), [
+    {
+      label: state.mapaMetrica === 'ped' ? 'Pedidos no Mapa' : 'Faturamento no Mapa',
+      valor: brlC(res.totVal),
+      badge: { txt: perLabel, cls: 'info' },
+      sub: state.mapaMetrica === 'ped' ? `Faturado: ${brlC(totFat)} · Devol.: ${brlC(totDev)}` : `Pedidos: ${brlC(totPed)} · Líquido: ${brlC(totFat - totDev)}`,
+      cor: COR.cyan
+    },
+    {
+      label: 'Clientes Plotados',
+      valor: `${nf(res.lista.length)} clientes`,
+      badge: { txt: `${nf(res.lista.filter(c => c.tier.id === 'diamante').length)} Diamante`, cls: 'ok' },
+      sub: `Ticket médio: ${brl(ticketMedio)} / cliente`,
+      cor: COR.green
+    },
+    {
+      label: 'Cidades Atendidas',
+      valor: `${nf(cidadesList.length)} cidades`,
+      badge: topCid ? { txt: topCid.nome, cls: 'info' } : null,
+      sub: topCid ? `Líder: ${brlC(topCid.val)} (${nf(topCid.clis)} clientes)` : 'Sem movimentação no filtro',
+      cor: COR.violet
+    },
+    {
+      label: 'Bairros Alcançados',
+      valor: `${nf(bairrosList.length)} bairros`,
+      badge: pctCaruaru != null ? { txt: `Caruaru ${nf(pctCaruaru * 100, 1)}%`, cls: 'ok' } : null,
+      sub: caruaruObj ? `Caruaru: ${brlC(caruaruObj.val)} em ${nf(caruaruObj.clis)} clientes` : 'Distribuição por bairro ativa',
+      cor: COR.amber
+    }
+  ]);
+
+  if ($('#mapaFloatTxt')) {
+    $('#mapaFloatTxt').innerHTML = `<b>${nf(res.lista.length)}</b> clientes · <b>${nf(cidadesList.length)}</b> cidades · <b>${brlC(res.totVal)}</b>`;
+  }
+
+  // Inicializar e desenhar mapa
+  garantirMapaLeaflet();
+  desenharCamadasMapa();
+  dispararRadarSweep();
+
+  if (mapaLeaflet) {
+    requestAnimationFrame(() => {
+      mapaLeaflet.invalidateSize();
+      if (state.mapaCidade) {
+        voarParaLocal(state.mapaCidade);
+      } else if (mapaPrimeiroBoot) {
+        mapaPrimeiroBoot = false;
+        mapaLeaflet.setView([-8.35, -36.22], 8);
+      }
+    });
+    setTimeout(() => { if (mapaLeaflet) mapaLeaflet.invalidateSize(); }, 280);
+  }
+
+  // Tabela Ranking de Cidades
+  tabela($('#tbMapaCidades'), cidadesList.map((ci, i) => ({
+    _key: ci.key,
+    '#': i + 1,
+    'Cidade': ci.nome,
+    'Clientes': ci.clis,
+    [state.mapaMetrica === 'ped' ? 'Pedidos' : 'Faturado']: ci.val,
+    'Share': res.totVal > 0 ? ci.val / res.totVal : 0,
+    'Ticket': ci.clis ? ci.val / ci.clis : 0
+  })), {
+    ordem: state.mapaMetrica === 'ped' ? 'Pedidos' : 'Faturado',
+    esquerda: ['Cidade'],
+    fmt: {
+      '#': v => `<span class="rank ${v <= 3 ? 'r' + v : ''}">${v}</span>`,
+      'Cidade': v => `<b>${esc(v)}</b>`,
+      'Clientes': nf,
+      'Faturado': v => `<b>${brl(v)}</b>`,
+      'Pedidos': v => `<b>${brl(v)}</b>`,
+      'Share': v => pct(v),
+      'Ticket': brl
+    },
+    onClick: r => {
+      voarParaLocal(r._key);
+      $('#argonMap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  // Gráfico Top Cidades ou Top Bairros
+  const modoCh = state.mapaChartModo;
+  const chData = (modoCh === 'bairros' ? bairrosList : cidadesList).slice(0, 14).reverse();
+  if ($('#titMapaChart')) {
+    $('#titMapaChart').textContent = (modoCh === 'bairros' ? 'Top Bairros' : 'Top Cidades') +
+      (state.mapaMetrica === 'ped' ? ' por Pedidos' : ' por Faturamento');
+  }
+  chart('chMapaGeo', chData.length ? {
+    grid: { left: 10, right: 86, top: 10, bottom: 0, containLabel: true },
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'shadow' },
+      formatter: ps => {
+        const x = chData[ps[0].dataIndex];
+        return `<b>${esc(x.nome)}</b><br>Total: <b>${brl2(x.val)}</b><br>Clientes: <b>${nf(x.clis)}</b> · Ticket: <b>${brl(x.clis ? x.val / x.clis : 0)}</b>`;
+      }
+    },
+    xAxis: eixo({ type: 'value', axisLabel: { formatter: brlC } }),
+    yAxis: eixo({ type: 'category', data: chData.map(x => x.nome), axisLabel: { color: '#c7d3e4', fontSize: 10.8, width: 175, overflow: 'truncate' } }),
+    series: [{
+      type: 'bar', barWidth: 15,
+      data: chData.map((x, i) => ({
+        value: +x.val.toFixed(2),
+        itemStyle: { color: grad(alpha(PALETA[i % PALETA.length], .32), PALETA[i % PALETA.length], true), borderRadius: [0, 5, 5, 0] }
+      })),
+      label: { show: true, position: 'right', color: '#dbeafe', fontSize: 10.5, formatter: p => `${brlC(p.value)} (${chData[p.dataIndex].clis})` }
+    }]
+  } : null);
+
+  // Tabela Carteira de Clientes no Período
+  if ($('#tagMapaCliCount')) {
+    $('#tagMapaCliCount').textContent = `${nf(res.lista.length)} clientes · clique na linha para voar ao ponto e abrir o detalhado`;
+  }
+  tabela($('#tbMapaClientes'), res.lista.map(c => ({
+    _cod: c.cod,
+    _tier: c.tier,
+    '#': c.rank,
+    'Cód.': c.cod,
+    'Cliente': c.nome,
+    'Cidade': c.cidade,
+    'Bairro': c.bairro,
+    'RCA Principal': c.rcaPrincipal ? `${nomeRca(c.rcaPrincipal)} (${c.rcaPrincipal})` : '—',
+    'Faturado': c.fat,
+    'Pedidos': c.ped,
+    'Devolução': c.dev,
+    'NFs': c.nfs,
+    'Mix SKUs': c.mix,
+    'Últ. Compra': fmtDataFull(c.ult)
+  })), {
+    ordem: state.mapaMetrica === 'ped' ? 'Pedidos' : 'Faturado',
+    esquerda: ['Cód.', 'Cliente', 'Cidade', 'Bairro', 'RCA Principal'],
+    wrap: ['Cliente', 'Bairro'],
+    fmt: {
+      '#': v => `<span class="rank ${v <= 3 ? 'r' + v : ''}">${v}</span>`,
+      'Cód.': v => `<code>${esc(v)}</code>`,
+      'Cliente': (v, r) => `<b>${esc(v)}</b> <span class="badge ${r._tier.cls}" style="margin-left:5px">${r._tier.label}</span>`,
+      'Faturado': v => `<b>${brl2(v)}</b>`,
+      'Pedidos': brl2,
+      'Devolução': v => v > 0 ? `<span class="neg">${brl2(v)}</span>` : '—',
+      'NFs': nf, 'Mix SKUs': nf
+    },
+    onClick: r => abrirDetalheCliente(r._cod, true)
+  });
+}
+
+function abrirDetalheCliente(cod, voar = true) {
+  const c = mapaClientesByCod[cod];
+  if (!c) return;
+  state.mapaCliAtivo = cod;
+
+  if (voar && mapaLeaflet) {
+    mapaLeaflet.flyTo([c.lat, c.lng], c.cidadeKey === 'CARUARU' ? 14 : 12, { duration: 0.95, easeLinearity: 0.25 });
+    const mk = mapaMarkersByCod[cod];
+    if (mk && mk.openTooltip) setTimeout(() => mk.openTooltip(), 520);
+  }
+
+  const perLabel = getMapaPeriodoLabel(getMapaPeriodosKeys());
+  $('#cliDrawerPills').innerHTML =
+    `<span class="badge info">Cód. ${esc(c.cod)}</span>` +
+    `<span class="badge ${c.tier.cls}">★ ${c.tier.label}</span>` +
+    `<span class="badge violet">#${c.rank} de ${nf(mapaClientesCache.length)}</span>` +
+    `<span class="badge muted">${pct(c.share)} do território</span>`;
+  $('#cliDrawerTitle').textContent = c.nome;
+  $('#cliDrawerLoc').innerHTML = `<span>📍 <b>${esc(c.cidade)}</b> · Bairro: ${esc(c.bairro)}</span> · <span style="color:var(--cyan)">${esc(perLabel)}</span>`;
+
+  const liq = c.fat - c.dev;
+  const taxaDev = c.fat > 0 ? c.dev / c.fat : 0;
+  const ticketNf = c.nfs > 0 ? c.fat / c.nfs : c.fat;
+
+  // Vendedores
+  const rcaArr = Object.entries(c.porRca)
+    .map(([rk, o]) => ({ rca: rk, nome: nomeRca(rk), ...o }))
+    .sort((a, b) => (b.fat - a.fat) || (b.ped - a.ped));
+
+  // Departamentos / Indústrias
+  const depArr = Object.entries(c.porDep)
+    .map(([dk, o]) => ({ dep: dk, nome: nomeDep(dk), ...o }))
+    .sort((a, b) => (b.fat - a.fat) || (b.ped - a.ped));
+  const depTot = depArr.reduce((s, d) => s + (state.mapaMetrica === 'ped' ? d.ped : d.fat), 0) || 1;
+
+  // Top Produtos
+  const pCat = getProdCatalogoMapa();
+  const prodsArr = Object.values(c.topProds)
+    .sort((a, b) => b.fat - a.fat)
+    .slice(0, 8);
+
+  // Devoluções deste cliente nos períodos selecionados
+  const keys = getMapaPeriodosKeys();
+  const devsCli = [];
+  keys.forEach(pk => {
+    const per = D.periodos && D.periodos[pk];
+    if (!per) return;
+    (per.devolucoes || []).forEach(dv => {
+      if (dv.cliCod === c.cod) devsCli.push(dv);
+    });
+  });
+
+  // Histórico em todos os períodos carregados (2025 + 2026)
+  const histLabels = [];
+  const histVals = [];
+  PERIODOS.forEach(pk => {
+    const per = D.periodos && D.periodos[pk];
+    if (!per || !per.clientes) return;
+    const found = per.clientes.find(x => x.cod === c.cod);
+    let v = 0;
+    if (found) {
+      (found.rd || []).forEach(t => {
+        if (state.mapaRca ? (t[0] !== state.mapaRca) : !rcaPermitido(t[0])) return;
+        if (state.mapaDep ? (t[1] !== state.mapaDep) : !depPermitido(t[1])) return;
+        v += state.mapaMetrica === 'ped' ? (t[3] || 0) : (t[2] || 0);
+      });
+    }
+    histLabels.push(fmtPeriodoCurto(pk));
+    histVals.push(+v.toFixed(2));
+  });
+
+  if (charts.chCliHist) { try { charts.chCliHist.dispose(); } catch {} delete charts.chCliHist; }
+  const body = $('#cliDrawerBody');
+  body.innerHTML = `
+    <div class="drw-kpis">
+      <div class="drw-kpi" style="--c:#22d3ee">
+        <div class="drw-kpi-l">Faturamento no Período</div>
+        <div class="drw-kpi-v">${brl2(c.fat)}</div>
+        <div class="drw-kpi-s">Líquido: ${brl2(liq)}</div>
+      </div>
+      <div class="drw-kpi" style="--c:#a78bfa">
+        <div class="drw-kpi-l">Pedidos de Venda</div>
+        <div class="drw-kpi-v">${brl2(c.ped)}</div>
+        <div class="drw-kpi-s">${nf(c.peds)} pedidos · ${c.ped > 0 ? nf(c.fat / c.ped * 100, 1) + '% faturado' : '—'}</div>
+      </div>
+      <div class="drw-kpi" style="--c:#34d399">
+        <div class="drw-kpi-l">Ticket Médio &amp; Notas</div>
+        <div class="drw-kpi-v">${brl2(ticketNf)}</div>
+        <div class="drw-kpi-s">${nf(c.nfs)} NFs · Últ. compra: ${fmtDataFull(c.ult)}</div>
+      </div>
+      <div class="drw-kpi" style="--c:#fb7185">
+        <div class="drw-kpi-l">Devoluções</div>
+        <div class="drw-kpi-v">${brl2(c.dev)}</div>
+        <div class="drw-kpi-s">Taxa: ${nf(taxaDev * 100, 2)}% · Bonif.: ${brl2(c.bon)}</div>
+      </div>
+      <div class="drw-kpi" style="--c:#fbbf24">
+        <div class="drw-kpi-l">Mix de Produtos</div>
+        <div class="drw-kpi-v">${nf(c.mix)} SKUs</div>
+        <div class="drw-kpi-s">${nf(depArr.length)} ${depArr.length === 1 ? 'indústria' : 'indústrias'} compradas</div>
+      </div>
+      <div class="drw-kpi" style="--c:#60a5fa">
+        <div class="drw-kpi-l">Volume &amp; Peso</div>
+        <div class="drw-kpi-v">${nf(c.peso, 1)} kg</div>
+        <div class="drw-kpi-s">${nf(c.qtd)} itens faturados</div>
+      </div>
+    </div>
+
+    ${!c.nomeReal ? `<div class="drw-hint">ℹ O arquivo <code>INPUT - ARGON - CIDADES-BAIRROS.xlsx</code> possui código, cidade e bairro. Assim que incluir a coluna <b>Cliente</b> (ou <b>Razão Social</b>) na planilha e atualizar, o nome completo aparece automaticamente aqui e no mapa!</div>` : ''}
+
+    <div class="drw-sec">
+      <div class="drw-sec-h"><h4>Vendedor(es) Responsáveis</h4><span class="tag">${rcaArr.length} RCA</span></div>
+      <div class="drw-rca-list">
+        ${rcaArr.map(r => `<div class="drw-rca-chip"><b>${esc(r.nome)}</b> <small class="muted">(${r.rca})</small> <span>${brl2(state.mapaMetrica === 'ped' ? r.ped : r.fat)}</span></div>`).join('')}
+      </div>
+    </div>
+
+    <div class="drw-sec">
+      <div class="drw-sec-h"><h4>Indústrias / Departamentos Comprados</h4><span class="tag">${depArr.length} deptos</span></div>
+      <div class="drw-bar-list">
+        ${depArr.map((d, i) => {
+          const valD = state.mapaMetrica === 'ped' ? d.ped : d.fat;
+          const p = Math.min(100, (valD / depTot) * 100);
+          const col = PALETA[i % PALETA.length];
+          return `<div class="drw-bar-item">
+            <div class="drw-bar-top">
+              <span class="drw-bar-name">${esc(d.dep)} · ${esc(d.nome)}</span>
+              <span class="drw-bar-val">${brl2(valD)} <small class="muted">(${nf(p, 1)}%)</small></span>
+            </div>
+            <div class="drw-bar-track"><div class="drw-bar-fill" style="width:${p.toFixed(1)}%;background:${col}"></div></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+
+    ${prodsArr.length ? `<div class="drw-sec">
+      <div class="drw-sec-h"><h4>Top Produtos Comprados</h4><span class="tag">por faturamento</span></div>
+      <div>
+        ${prodsArr.map(p => {
+          const info = pCat[p.cod];
+          return `<div class="drw-prod-row">
+            <div class="drw-prod-l">
+              <div class="drw-prod-t">${esc(info ? info.desc : 'Produto ' + p.cod)}</div>
+              <div class="drw-prod-s">Cód. ${esc(p.cod)} · ${esc(nomeDep(p.dep))}${info && info.sec ? ' · ' + esc(info.sec) : ''}</div>
+            </div>
+            <div class="drw-prod-r">
+              <b>${brl2(p.fat)}</b>
+              <small>${nf(p.qtd)} un.</small>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : ''}
+
+    <div class="drw-sec">
+      <div class="drw-sec-h"><h4>Histórico por Período</h4><span class="tag">${histLabels.length} ${histLabels.length === 1 ? 'mês carregado' : 'meses carregados'}</span></div>
+      <div class="chart" id="chCliHist" style="height:175px"></div>
+    </div>
+
+    ${devsCli.length ? `<div class="drw-sec">
+      <div class="drw-sec-h"><h4>Devoluções no Período</h4><span class="badge danger">${devsCli.length} ${devsCli.length === 1 ? 'item' : 'itens'}</span></div>
+      <div>
+        ${devsCli.slice(0, 10).map(dv => `<div class="drw-prod-row">
+          <div class="drw-prod-l">
+            <div class="drw-prod-t">${esc(dv.produto)}</div>
+            <div class="drw-prod-s">${fmtDataFull(dv.data)} · NF ${esc(dv.nf)} · ${nf(dv.qtd)} un.</div>
+          </div>
+          <div class="drw-prod-r"><b style="color:var(--red)">-${brl2(dv.valor)}</b></div>
+        </div>`).join('')}
+      </div>
+    </div>` : ''}
+  `;
+
+  $('#cliDrawerBackdrop').classList.add('open');
+  $('#cliDrawer').classList.add('open');
+  $('#cliDrawer').setAttribute('aria-hidden', 'false');
+
+  setTimeout(() => {
+    chart('chCliHist', histLabels.length ? {
+      grid: { left: 8, right: 10, top: 18, bottom: 4, containLabel: true },
+      tooltip: { trigger: 'axis', valueFormatter: brl2 },
+      xAxis: eixo({ type: 'category', data: histLabels }),
+      yAxis: eixo({ type: 'value', splitNumber: 3, axisLabel: { formatter: brlC } }),
+      series: [{
+        type: 'bar', barMaxWidth: 34,
+        data: histVals,
+        itemStyle: { color: grad('#22d3ee', 'rgba(167,139,250,.45)'), borderRadius: [5, 5, 0, 0] },
+        label: { show: histLabels.length <= 6, position: 'top', color: '#dbeafe', fontSize: 10.5, formatter: p => brlC(p.value) }
+      }]
+    } : null);
+  }, 80);
+}
+
+function fecharDetalheCliente() {
+  state.mapaCliAtivo = null;
+  if (charts.chCliHist) { try { charts.chCliHist.dispose(); } catch {} delete charts.chCliHist; }
+  if ($('#cliDrawerBackdrop')) $('#cliDrawerBackdrop').classList.remove('open');
+  if ($('#cliDrawer')) {
+    $('#cliDrawer').classList.remove('open');
+    $('#cliDrawer').setAttribute('aria-hidden', 'true');
+  }
+}
+
+/* =====================================================================
    4. OPERAÇÕES & PRODUTOS
    ===================================================================== */
 function renderOperacoes() {
@@ -2015,6 +2966,7 @@ const PAGINAS = {
   geral: ['Visão Geral', 'Acompanhamento de metas do time, faturamento, pedidos e devoluções', renderGeral],
   industrias: ['Metas & Indústrias', 'Desempenho das indústrias, positivação diária, seções e produtos', renderIndustrias],
   vendedores: ['Vendedores (RCA)', 'Ficha individual de metas, ranking e eficiência da equipe', renderVendedores],
+  mapa: ['Mapa Territorial', 'Radar geográfico de clientes e vendas · Filial Caruaru / Pernambuco', renderMapa],
   operacoes: ['Operações & Produtos', 'Pedidos em aberto (status), devoluções e catálogo de produtos', renderOperacoes],
   fontes: ['Fontes de Dados', 'Planilhas lidas, filtros aplicados e guia para base 2025', renderFontes],
   admin: ['Usuários & Acessos', 'Gerencie logins de Administradores, Supervisores, Vendedores e Fornecedores', renderAdmin]
@@ -2031,11 +2983,15 @@ function irPara(p) {
   const perm = paginasPermitidas();
   if (!PAGINAS[p] || !perm.includes(p)) p = perm[0] || 'geral';
   state.pagina = p;
+  if (p !== 'mapa') { pararTourMapa(); fecharDetalheCliente(); }
   $$('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.page === p));
   $$('.page').forEach(s => s.classList.toggle('active', s.id === 'pg-' + p));
   if (p === 'vendedores' && isVend()) {
     $('#pageTitle').textContent = 'Minha Ficha & Ranking';
     $('#pageSub').textContent = 'Seu desempenho individual, metas por indústria e ranking geral da equipe';
+  } else if (p === 'mapa' && isVend()) {
+    $('#pageTitle').textContent = 'Meu Mapa Territorial';
+    $('#pageSub').textContent = 'Localização dos seus clientes atendidos e volume de compras por período';
   } else if (p === 'industrias' && isForn()) {
     $('#pageTitle').textContent = 'Painel da Indústria';
     $('#pageSub').textContent = 'Acompanhamento exclusivo das marcas vinculadas ao seu acesso';
@@ -2075,8 +3031,10 @@ function aplicarPermissoesUI() {
   // Ajustar textos do menu para vendedor / fornecedor
   const navInd = $('.nav-item[data-page="industrias"]');
   const navVend = $('.nav-item[data-page="vendedores"]');
+  const navMapa = $('.nav-item[data-page="mapa"]');
   if (navInd) navInd.innerHTML = isForn() ? '<span class="ico">▲</span> Painel da Indústria' : (isVend() ? '<span class="ico">▲</span> Minhas Indústrias' : '<span class="ico">▲</span> Metas &amp; Indústrias');
   if (navVend) navVend.innerHTML = isVend() ? '<span class="ico">◉</span> Minha Ficha &amp; Ranking' : '<span class="ico">◉</span> Vendedores (RCA)';
+  if (navMapa) navMapa.innerHTML = isVend() ? '<span class="ico">◎</span> Meu Mapa <span class="nav-badge-pe">PE</span>' : '<span class="ico">◎</span> Mapa Territorial <span class="nav-badge-pe">PE</span>';
 
   // Crachá do usuário logado
   if (PERFIL) {
@@ -2150,7 +3108,12 @@ function init() {
   }));
 
   // Períodos
-  $('#selPeriodo').addEventListener('change', e => { state.periodo = e.target.value; renderPaginaAtual(); });
+  $('#selPeriodo').addEventListener('change', e => {
+    state.periodo = e.target.value;
+    state.mapaPerModo = 'mes';
+    state.mapaMes = state.periodo;
+    renderPaginaAtual();
+  });
 
   // Escopo
   $$('#segEscopo button').forEach(b => b.addEventListener('click', () => {
@@ -2179,6 +3142,117 @@ function init() {
   $('#buscaRca').addEventListener('input', renderVendedores);
   $('#selRcaDep').addEventListener('change', renderTabelaProdsRca);
   $('#buscaRcaProd').addEventListener('input', renderTabelaProdsRca);
+
+  // Mapa Territorial events
+  $$('#segMapaPerModo button').forEach(b => b.addEventListener('click', () => {
+    state.mapaPerModo = b.dataset.v;
+    pararTourMapa();
+    renderMapa();
+  }));
+  if ($('#selMapaMes')) $('#selMapaMes').addEventListener('change', e => {
+    state.mapaMes = e.target.value;
+    state.periodo = e.target.value;
+    if ($('#selPeriodo')) $('#selPeriodo').value = e.target.value;
+    pararTourMapa();
+    renderMapa();
+  });
+  if ($('#selMapaAno')) $('#selMapaAno').addEventListener('change', e => { state.mapaAno = e.target.value; pararTourMapa(); renderMapa(); });
+  if ($('#selMapaDe')) $('#selMapaDe').addEventListener('change', e => { state.mapaDe = e.target.value; pararTourMapa(); renderMapa(); });
+  if ($('#selMapaAte')) $('#selMapaAte').addEventListener('change', e => { state.mapaAte = e.target.value; pararTourMapa(); renderMapa(); });
+  $$('#segMapaMetrica button').forEach(b => b.addEventListener('click', () => { state.mapaMetrica = b.dataset.v; pararTourMapa(); renderMapa(); }));
+  $$('#segMapaCamada button').forEach(b => b.addEventListener('click', () => {
+    state.mapaCamada = b.dataset.v;
+    $$('#segMapaCamada button').forEach(x => x.classList.toggle('on', x === b));
+    pararTourMapa();
+    desenharCamadasMapa();
+  }));
+  $$('#segMapaEstilo button').forEach(b => b.addEventListener('click', () => {
+    $$('#segMapaEstilo button').forEach(x => x.classList.toggle('on', x === b));
+    aplicarEstiloBaseMapa(b.dataset.v);
+  }));
+  $$('#segMapaChartModo button').forEach(b => b.addEventListener('click', () => { state.mapaChartModo = b.dataset.v; renderMapa(); }));
+  if ($('#btnMapaRotas')) $('#btnMapaRotas').addEventListener('click', e => {
+    state.mapaRotas = !state.mapaRotas;
+    e.currentTarget.classList.toggle('on', state.mapaRotas);
+    desenharCamadasMapa();
+  });
+  $$('#mapaQuickJumps .jump-chip').forEach(b => b.addEventListener('click', () => {
+    pararTourMapa();
+    voarParaLocal(b.dataset.jump);
+  }));
+  if ($('#selMapaCidade')) $('#selMapaCidade').addEventListener('change', e => {
+    state.mapaCidade = e.target.value;
+    pararTourMapa();
+    renderMapa();
+    if (!state.mapaCidade) voarParaLocal('PE');
+  });
+  if ($('#selMapaRca')) $('#selMapaRca').addEventListener('change', e => { state.mapaRca = e.target.value; pararTourMapa(); renderMapa(); });
+  if ($('#selMapaDep')) $('#selMapaDep').addEventListener('change', e => { state.mapaDep = e.target.value; pararTourMapa(); renderMapa(); });
+  if ($('#btnMapaLimpar')) $('#btnMapaLimpar').addEventListener('click', () => {
+    state.mapaCidade = ''; state.mapaRca = ''; state.mapaDep = '';
+    if ($('#buscaMapaCli')) $('#buscaMapaCli').value = '';
+    if ($('#mapaSearchDrop')) $('#mapaSearchDrop').classList.remove('open');
+    pararTourMapa();
+    renderMapa();
+    voarParaLocal('PE');
+  });
+  if ($('#btnMapaTour')) $('#btnMapaTour').addEventListener('click', iniciarTourMapa);
+  if ($('#btnMapaTourStop')) $('#btnMapaTourStop').addEventListener('click', pararTourMapa);
+
+  // Busca rápida com dropdown interativo no Mapa
+  const inpBuscaMapa = $('#buscaMapaCli');
+  const dropMapa = $('#mapaSearchDrop');
+  if (inpBuscaMapa && dropMapa) {
+    const atualizarDropMapa = () => {
+      const q = inpBuscaMapa.value.trim().toLowerCase();
+      if (!q) { dropMapa.classList.remove('open'); dropMapa.innerHTML = ''; return; }
+      const hits = mapaClientesCache.filter(c =>
+        c.cod.includes(q) || c.nome.toLowerCase().includes(q) ||
+        c.cidade.toLowerCase().includes(q) || c.bairro.toLowerCase().includes(q)
+      ).slice(0, 12);
+      if (!hits.length) {
+        dropMapa.innerHTML = '<div class="mapa-drop-item"><div class="mapa-drop-s">Nenhum cliente encontrado no período atual</div></div>';
+      } else {
+        dropMapa.innerHTML = hits.map(c => `<div class="mapa-drop-item" data-cod="${esc(c.cod)}">
+          <div class="mapa-drop-l">
+            <div class="mapa-drop-t">Cód. ${esc(c.cod)} · ${esc(c.nome)}</div>
+            <div class="mapa-drop-s">📍 ${esc(c.cidade)} · ${esc(c.bairro)}</div>
+          </div>
+          <div class="mapa-drop-v">${brlC(c.valorMetrica)}</div>
+        </div>`).join('');
+        dropMapa.querySelectorAll('.mapa-drop-item[data-cod]').forEach(it => {
+          it.addEventListener('click', () => {
+            dropMapa.classList.remove('open');
+            abrirDetalheCliente(it.dataset.cod, true);
+          });
+        });
+      }
+      dropMapa.classList.add('open');
+    };
+    inpBuscaMapa.addEventListener('input', atualizarDropMapa);
+    inpBuscaMapa.addEventListener('focus', atualizarDropMapa);
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.mapa-search-box')) dropMapa.classList.remove('open');
+    });
+  }
+
+  // Gaveta Ficha Detalhada do Cliente
+  if ($('#btnDrawerClose')) $('#btnDrawerClose').addEventListener('click', fecharDetalheCliente);
+  if ($('#cliDrawerBackdrop')) $('#cliDrawerBackdrop').addEventListener('click', fecharDetalheCliente);
+  if ($('#btnDrawerFly')) $('#btnDrawerFly').addEventListener('click', () => {
+    const cod = state.mapaCliAtivo;
+    const c = cod && mapaClientesByCod[cod];
+    if (!c || !mapaLeaflet) return;
+    fecharDetalheCliente();
+    mapaLeaflet.flyTo([c.lat, c.lng], 15, { duration: 1.0, easeLinearity: 0.25 });
+    const mk = mapaMarkersByCod[cod];
+    if (mk && mk.openTooltip) setTimeout(() => mk.openTooltip(), 650);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#cliDrawer') && $('#cliDrawer').classList.contains('open')) {
+      fecharDetalheCliente();
+    }
+  });
 
   // Operações events
   $$('#segOpTab button').forEach(b => b.addEventListener('click', () => { state.opTab = b.dataset.v; renderOperacoes(); }));
@@ -2517,6 +3591,12 @@ function abrirHubIndustrias() {
 
 async function fazerLogout() {
   try { if (SB) await SB.auth.signOut(); } catch {}
+  pararTourMapa();
+  fecharDetalheCliente();
+  mapaClientesCache = [];
+  mapaClientesByCod = {};
+  if (mapaLayerPts) mapaLayerPts.clearLayers();
+  if (mapaLayerRotas) mapaLayerRotas.clearLayers();
   PERFIL = null;
   SESSION = null;
   D = {};
